@@ -1,0 +1,55 @@
+name: fluss-book-load-comparison
+services:
+  zookeeper:
+    image: zookeeper:3.9.2
+  coordinator-server:
+    image: apache/fluss:1.0.0
+    command: coordinatorServer
+    depends_on: [zookeeper]
+    volumes:
+      - remote-data:/remote-data
+    ports:
+      - "127.0.0.1:${COORDINATOR_METRICS_PORT:-19259}:9249"
+    environment:
+      FLUSS_PROPERTIES: |
+        zookeeper.address: zookeeper:2181
+        bind.listeners: FLUSS://coordinator-server:9123
+        default.replication.factor: 1
+        remote.data.dir: file:///remote-data
+        remote.data.dirs: file:///remote-data
+        metrics.reporters: prometheus
+        metrics.reporter.prometheus.port: 9249
+  tablet-server:
+    image: apache/fluss:1.0.0
+    command: tabletServer
+    depends_on: [coordinator-server]
+    volumes:
+      - tablet-data:/tmp/fluss/data
+      - remote-data:/remote-data
+    ports:
+      - "127.0.0.1:${TABLET_METRICS_PORT:-19260}:9249"
+    environment:
+      FLUSS_PROPERTIES: |
+        zookeeper.address: zookeeper:2181
+        bind.listeners: FLUSS://tablet-server:9123
+        tablet-server.id: 0
+        data.dirs: /tmp/fluss/data
+        remote.data.dir: file:///remote-data
+        remote.data.dirs: file:///remote-data
+        metrics.reporters: prometheus
+        metrics.reporter.prometheus.port: 9249
+  benchmark-client:
+    image: apache-fluss-book/load-comparison:1.0.0-java17
+    pull_policy: never
+    build:
+      context: ../../..
+      dockerfile: examples/restructure/load-comparison/Dockerfile.client
+    profiles: [tools]
+    environment:
+      FLUSS_BOOTSTRAP_SERVERS: coordinator-server:9123
+      RESULT_DIR: /results
+    volumes:
+      - ${E3_RESULT_DIR:-./results}:/results
+volumes:
+  tablet-data:
+  remote-data:

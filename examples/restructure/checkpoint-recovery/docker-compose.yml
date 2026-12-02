@@ -1,0 +1,91 @@
+name: fluss-book-checkpoint-recovery
+x-runtime: &runtime
+  image: apache-fluss-book/flink:2.3.0-fluss-1.0.0-first-storage-java17
+  pull_policy: never
+  volumes:
+    - remote-data:/remote-data
+    - checkpoints:/opt/flink/checkpoints
+x-properties: &properties |
+  jobmanager.rpc.address: jobmanager
+  rest.address: jobmanager
+  parallelism.default: 1
+  execution.checkpointing.dir: file:///opt/flink/checkpoints
+  restart-strategy.type: fixed-delay
+  restart-strategy.fixed-delay.attempts: 10
+  restart-strategy.fixed-delay.delay: 2s
+services:
+  checkpoint-init:
+    image: busybox:1.37
+    command: sh -c 'chown -R 9999:9999 /checkpoints'
+    volumes:
+      - checkpoints:/checkpoints
+  zookeeper:
+    image: zookeeper:3.9.2
+  coordinator-server:
+    image: apache/fluss:1.0.0
+    command: coordinatorServer
+    depends_on: [zookeeper]
+    environment:
+      FLUSS_PROPERTIES: |
+        zookeeper.address: zookeeper:2181
+        bind.listeners: FLUSS://coordinator-server:9123
+        remote.data.dir: file:///remote-data
+        remote.data.dirs: file:///remote-data
+    volumes:
+      - remote-data:/remote-data
+  tablet-server:
+    image: apache/fluss:1.0.0
+    command: tabletServer
+    depends_on: [coordinator-server]
+    environment:
+      FLUSS_PROPERTIES: |
+        zookeeper.address: zookeeper:2181
+        bind.listeners: FLUSS://tablet-server:9123
+        data.dirs: /tmp/fluss/data
+        remote.data.dir: file:///remote-data
+        remote.data.dirs: file:///remote-data
+    volumes:
+      - tablet-data:/tmp/fluss/data
+      - remote-data:/remote-data
+  jobmanager:
+    <<: *runtime
+    build:
+      context: ../first-storage
+      dockerfile: Dockerfile.flink
+    command: jobmanager
+    depends_on:
+      checkpoint-init:
+        condition: service_completed_successfully
+    ports: ["127.0.0.1:${FLINK_UI_PORT:-18088}:8081"]
+    environment:
+      FLINK_PROPERTIES: *properties
+  taskmanager:
+    <<: *runtime
+    command: taskmanager
+    depends_on:
+      jobmanager:
+        condition: service_started
+      checkpoint-init:
+        condition: service_completed_successfully
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: jobmanager
+        parallelism.default: 1
+        taskmanager.numberOfTaskSlots: 4
+        taskmanager.memory.process.size: 2048m
+        taskmanager.memory.framework.off-heap.size: 256m
+        execution.checkpointing.dir: file:///opt/flink/checkpoints
+  sql-client:
+    <<: *runtime
+    profiles: [tools]
+    command: /opt/flink/bin/sql-client.sh
+    environment:
+      FLINK_PROPERTIES: *properties
+    volumes:
+      - remote-data:/remote-data
+      - checkpoints:/opt/flink/checkpoints
+      - ./sql:/work/sql:ro
+volumes:
+  tablet-data:
+  remote-data:
+  checkpoints:

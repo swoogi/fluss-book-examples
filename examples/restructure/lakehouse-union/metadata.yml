@@ -1,0 +1,15 @@
+example: lakehouse-union
+issue: 143
+status: author-review
+example_tested: true
+example_status: tested
+technical_review: pending
+author_review: pending
+fluss_version: 1.0.0
+flink_version: 2.3.0
+java_version: 17
+paimon_version: 2.0.0
+contract_id: book-orders-v1
+warehouse: shared-local-filesystem
+last_verified: 2026-10-01
+reviewer: null

@@ -1,0 +1,24 @@
+example: load-comparison
+issue: 146
+status: author-review
+example_tested: true
+example_status: tested
+technical_review: pending
+author_review: pending
+fluss_version: 1.0.0
+java_version: 17
+client_api: fluss-flink-2.3-1.0.0.jar
+measurement: client-append-future-and-flush
+base_source: examples/ch28-performance-benchmark/src/main/java/kr/areum/flussbook/ch28/PerformanceBenchmarkApp.java
+single_variable: max_app_in_flight
+conditions: [1, 64]
+repetitions_per_condition: 3
+record_count: 2000
+warmup_records: 200
+payload_bytes: 128
+client_writer_batch_timeout: 5ms
+bucket_count: 1
+replication_factor: 1
+storage: local-named-volumes
+last_verified: 2026-10-01
+reviewer: null

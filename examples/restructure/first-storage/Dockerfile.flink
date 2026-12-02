@@ -1,0 +1,7 @@
+FROM flink:2.3.0-scala_2.12-java17@sha256:49413f4ea849373e3448a879dd4bb65d54d2a7562a0f5bacce613a3c1fb840f5
+USER root
+ADD --checksum=sha256:08abd47647dc57fcf48af629ffb64c9b5c2e91dfcefd7929e8fae056342b1b30 \
+    https://repo.maven.apache.org/maven2/org/apache/fluss/fluss-flink-2.3/1.0.0/fluss-flink-2.3-1.0.0.jar \
+    /opt/flink/lib/fluss-flink-2.3-1.0.0.jar
+RUN chmod 0644 /opt/flink/lib/fluss-flink-2.3-1.0.0.jar
+USER flink

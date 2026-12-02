@@ -1,0 +1,93 @@
+name: fluss-book-storage-restart
+x-flink-runtime: &flink-runtime
+  image: apache-fluss-book/flink:2.3.0-fluss-1.0.0-first-storage-java17
+  pull_policy: never
+  user: "0:0"
+x-fluss-runtime: &fluss-runtime
+  image: apache/fluss:1.0.0
+  pull_policy: never
+
+services:
+  zookeeper:
+    image: zookeeper:3.9.2
+    pull_policy: never
+
+  coordinator-server:
+    <<: *fluss-runtime
+    command: coordinatorServer
+    depends_on:
+      - zookeeper
+    volumes:
+      - shared-remote-data:/remote-data
+    environment:
+      FLUSS_PROPERTIES: |
+        zookeeper.address: zookeeper:2181
+        bind.listeners: FLUSS://coordinator-server:9123
+        remote.data.dirs: file:///remote-data
+        remote.data.dir: file:///remote-data
+        default.replication.factor: 1
+
+  tablet-server:
+    <<: *fluss-runtime
+    command: tabletServer
+    depends_on:
+      - coordinator-server
+    volumes:
+      - tablet-data:/tmp/fluss/data
+      - shared-remote-data:/remote-data
+    environment:
+      FLUSS_PROPERTIES: |
+        zookeeper.address: zookeeper:2181
+        bind.listeners: FLUSS://tablet-server:9123
+        tablet-server.id: 0
+        data.dirs: /tmp/fluss/data
+        remote.data.dirs: file:///remote-data
+        remote.data.dir: file:///remote-data
+
+  jobmanager:
+    <<: *flink-runtime
+    depends_on:
+      - coordinator-server
+    volumes:
+      - shared-remote-data:/remote-data
+    ports:
+      - "127.0.0.1:${FLINK_UI_PORT:-18086}:8081"
+    command: jobmanager
+    environment:
+      TZ: UTC
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: jobmanager
+
+  taskmanager:
+    <<: *flink-runtime
+    depends_on:
+      - jobmanager
+    volumes:
+      - shared-remote-data:/remote-data
+    command: taskmanager
+    environment:
+      TZ: UTC
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: jobmanager
+        taskmanager.numberOfTaskSlots: 4
+        taskmanager.memory.process.size: 2048m
+        taskmanager.memory.framework.off-heap.size: 256m
+
+  sql-client:
+    <<: *flink-runtime
+    profiles: [tools]
+    depends_on:
+      - jobmanager
+    command: sleep infinity
+    environment:
+      TZ: UTC
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: jobmanager
+        rest.address: jobmanager
+    volumes:
+      - shared-remote-data:/remote-data
+      - ./sql:/work/sql:ro
+
+volumes:
+  tablet-data:
+  shared-remote-data:

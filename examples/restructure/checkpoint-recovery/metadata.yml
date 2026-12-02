@@ -1,0 +1,33 @@
+unit: B2
+issue: 138
+contract_id: book-orders-v1
+status: author-review
+technical_review: pending
+author_review: pending
+versions:
+  fluss: "1.0.0"
+  flink: "2.3.0"
+  java: "17"
+verification:
+  status: tested
+  last_verified: "2026-10-01"
+commands:
+  start: docker compose build jobmanager && docker compose up -d --no-build
+  ready: python3 check.py ready
+  running: python3 check.py running
+  observe: python3 check.py observe --stage <seeded|initial|final>
+  sources: python3 check.py sources --evidence /absolute/evidence-directory
+  checkpoint: python3 check.py checkpoint --evidence /absolute/evidence-directory
+  failure: python3 check.py fail-taskmanager --evidence /absolute/evidence-directory
+  restore: python3 check.py restore-taskmanager --evidence /absolute/evidence-directory
+  controlled_recovery: python3 check.py run-recovery --evidence /absolute/evidence-directory
+  cancel: python3 check.py cancel
+  regression: ./run-smoke.sh /absolute/evidence-directory
+  cleanup: ./cleanup.sh
+limits:
+  - Single host shared checkpoint volume; one TaskManager and actual parallelism one.
+  - One statement set projects current rows and maintains aggregate recovery state.
+  - Qualified Source operator counters distinguish replay from task/chain fanout.
+  - Serialized source checkpoint offsets are not decoded.
+  - Final PK and COUNT equality is not proof of exactly-once for all external outputs.
+  - No HA, checkpoint volume loss, customer changes or object-storage failure test.

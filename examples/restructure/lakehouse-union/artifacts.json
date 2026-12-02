@@ -1,0 +1,32 @@
+[
+  {
+    "name": "fluss-flink-2.3-1.0.0.jar",
+    "url": "https://repo.maven.apache.org/maven2/org/apache/fluss/fluss-flink-2.3/1.0.0/fluss-flink-2.3-1.0.0.jar",
+    "sha256": "08abd47647dc57fcf48af629ffb64c9b5c2e91dfcefd7929e8fae056342b1b30",
+    "size": 70445086
+  },
+  {
+    "name": "fluss-lake-paimon-1.0.0.jar",
+    "url": "https://repo.maven.apache.org/maven2/org/apache/fluss/fluss-lake-paimon/1.0.0/fluss-lake-paimon-1.0.0.jar",
+    "sha256": "7d4d040a714628b183cef3d28b31701b13c776ba6175b72fa1b7d41e55ba85e1",
+    "size": 158636
+  },
+  {
+    "name": "fluss-flink-tiering-1.0.0.jar",
+    "url": "https://repo.maven.apache.org/maven2/org/apache/fluss/fluss-flink-tiering/1.0.0/fluss-flink-tiering-1.0.0.jar",
+    "sha256": "f0b85db9b6cfdad8658406e31ce3a2aae6ffa0cdff81ce22fffc919e4032160e",
+    "size": 10404
+  },
+  {
+    "name": "paimon-bundle-2.0.0.jar",
+    "url": "https://repo.maven.apache.org/maven2/org/apache/paimon/paimon-bundle/2.0.0/paimon-bundle-2.0.0.jar",
+    "sha256": "7a755b7b11b500147cd113802565d19d0f84947b6444bc8dabad85005c930561",
+    "size": 50057204
+  },
+  {
+    "name": "hadoop-apache-3.3.5-2.jar",
+    "url": "https://repo.maven.apache.org/maven2/io/trino/hadoop/hadoop-apache/3.3.5-2/hadoop-apache-3.3.5-2.jar",
+    "sha256": "ad01449cb0c511344ad7f0960831c1a8ad1d3a4fc99caf8028134c29ea29c0a0",
+    "size": 46112803
+  }
+]

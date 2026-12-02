@@ -1,0 +1,129 @@
+name: fluss-book-remote-log
+x-runtime: &runtime
+  image: apache-fluss-book/flink:2.3.0-fluss-1.0.0-remote-log-java17
+  pull_policy: never
+x-properties: &properties |
+  jobmanager.rpc.address: jobmanager
+  rest.address: jobmanager
+  parallelism.default: 1
+  restart-strategy.type: none
+services:
+  volume-permission-helper:
+    image: alpine:3.22.1
+    volumes: [rustfs-data:/data]
+    command: sh -c "chown -R 10001:10001 /data"
+  rustfs:
+    image: rustfs/rustfs:1.0.0-beta.12
+    depends_on:
+      volume-permission-helper:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${RUSTFS_API_PORT:-19010}:9000"
+      - "127.0.0.1:${RUSTFS_CONSOLE_PORT:-19011}:9001"
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_ACCESS_KEY: rustfsadmin
+      RUSTFS_SECRET_KEY: rustfsadmin
+      RUSTFS_UNSAFE_BYPASS_DISK_CHECK: "true"
+    volumes: [rustfs-data:/data]
+    healthcheck:
+      test: [CMD, curl, -fsS, "http://127.0.0.1:9000/health"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  rustfs-init:
+    image: rustfs/rc:v0.1.36
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    entrypoint: /bin/sh
+    command:
+      - -ec
+      - |
+        rc alias set rustfs http://rustfs:9000 rustfsadmin rustfsadmin
+        rc mb --ignore-existing rustfs/fluss
+  rustfs-client:
+    image: rustfs/rc:v0.1.36
+    profiles: [tools]
+  zookeeper:
+    image: zookeeper:3.9.2
+  coordinator-server:
+    image: apache/fluss:1.0.0
+    command: coordinatorServer
+    depends_on:
+      zookeeper:
+        condition: service_started
+      rustfs-init:
+        condition: service_completed_successfully
+    environment:
+      FLUSS_PROPERTIES: |
+        zookeeper.address: zookeeper:2181
+        bind.listeners: FLUSS://coordinator-server:9123
+        default.replication.factor: 1
+        remote.data.dir: s3://fluss/remote-data
+        remote.data.dirs: s3://fluss/remote-data
+        s3.endpoint: http://rustfs:9000
+        s3.access-key: rustfsadmin
+        s3.secret-key: rustfsadmin
+        s3.region: us-east-1
+        s3.path-style-access: true
+        s3.assumed.role.arn: arn:aws:iam::000000000000:role/rustfsadmin
+        s3.assumed.role.sts.endpoint: http://rustfs:9000
+  tablet-server:
+    image: apache/fluss:1.0.0
+    command: tabletServer
+    depends_on: [coordinator-server]
+    environment:
+      FLUSS_PROPERTIES: |
+        zookeeper.address: zookeeper:2181
+        bind.listeners: FLUSS://tablet-server:9123
+        tablet-server.id: 0
+        data.dirs: /tmp/fluss/data
+        default.replication.factor: 1
+        remote.data.dir: s3://fluss/remote-data
+        remote.data.dirs: s3://fluss/remote-data
+        s3.endpoint: http://rustfs:9000
+        s3.access-key: rustfsadmin
+        s3.secret-key: rustfsadmin
+        s3.region: us-east-1
+        s3.path-style-access: true
+        s3.assumed.role.arn: arn:aws:iam::000000000000:role/rustfsadmin
+        s3.assumed.role.sts.endpoint: http://rustfs:9000
+        # 실습 전용: 기본값 1024m, 1min을 줄여 작은 고정 입력을 관찰한다.
+        log.segment.file-size: 16kb
+        remote.log.task-interval-duration: 2s
+    volumes: [tablet-data:/tmp/fluss/data]
+  jobmanager:
+    <<: *runtime
+    build:
+      context: .
+      dockerfile: Dockerfile.flink
+    command: jobmanager
+    ports: ["127.0.0.1:${FLINK_UI_PORT:-18094}:8081"]
+    environment:
+      FLINK_PROPERTIES: *properties
+  taskmanager:
+    <<: *runtime
+    command: taskmanager
+    depends_on: [jobmanager]
+    # /tmp를 포함해 reader의 임시 다운로드 경로를 volume에 연결하지 않는다.
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: jobmanager
+        parallelism.default: 1
+        taskmanager.numberOfTaskSlots: 2
+        taskmanager.memory.process.size: 2048m
+        taskmanager.memory.framework.off-heap.size: 256m
+  sql-client:
+    <<: *runtime
+    profiles: [tools]
+    command: /opt/flink/bin/sql-client.sh
+    environment:
+      FLINK_PROPERTIES: *properties
+    volumes: [./sql:/work/sql:ro]
+volumes:
+  rustfs-data:
+  tablet-data:

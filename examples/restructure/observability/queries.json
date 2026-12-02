@@ -1,0 +1,37 @@
+{
+  "input": {
+    "query": "fluss_tabletserver_table_messagesInPerSecond{database=\"commerce\",table=\"orders_latest\"}",
+    "unit": "records/s",
+    "meaning": "Fluss table Meter reported rate; not end-to-end latency."
+  },
+  "tiering_read_bytes": {
+    "query": "flink_taskmanager_job_task_operator_fluss_tieringService_readBytes",
+    "unit": "bytes",
+    "meaning": "Cumulative bytes since this tiering job started; exported GAUGE."
+  },
+  "tiering_read_rate": {
+    "query": "flink_taskmanager_job_task_operator_fluss_tieringService_readBytesPerSecond",
+    "unit": "bytes/s",
+    "meaning": "Tiering reader Meter, 60s window; use directly, not rate()."
+  },
+  "tiering_pending": {
+    "query": "fluss_tabletserver_table_bucket_lakeTiering_pendingRecords{database=\"commerce\",table=\"orders_latest\"}",
+    "unit": "records",
+    "meaning": "Latest local log versus tiered lake log; -1 can mean unavailable."
+  },
+  "tiering_timestamp_lag": {
+    "query": "fluss_tabletserver_table_bucket_lakeTiering_timestampLag{database=\"commerce\",table=\"orders_latest\"}",
+    "unit": "milliseconds",
+    "meaning": "Local log timestamp versus latest tiered lake log timestamp."
+  },
+  "tiering_since_success": {
+    "query": "fluss_coordinator_lakeTiering_table_tierLag{database=\"commerce\",table=\"orders_latest\"}",
+    "unit": "milliseconds",
+    "meaning": "Time since last successful tiering; may grow without new inputs."
+  },
+  "reporters_up": {
+    "query": "up{job=~\"fluss-.*|flink-.*\"}",
+    "unit": "boolean",
+    "meaning": "Scrape target reachability; not Flink job state."
+  }
+}

@@ -1,0 +1,84 @@
+name: fluss-book-storage-lifecycle
+x-runtime: &runtime
+  image: apache-fluss-book/flink:2.3.0-fluss-1.0.0-first-storage-java17
+  pull_policy: never
+  volumes:
+    - remote-data:/remote-data
+x-properties: &properties |
+  jobmanager.rpc.address: jobmanager
+  rest.address: jobmanager
+  parallelism.default: 1
+services:
+  zookeeper:
+    image: zookeeper:3.9.2
+  coordinator-server:
+    image: apache/fluss:1.0.0
+    command: coordinatorServer
+    depends_on: [zookeeper]
+    environment:
+      FLUSS_PROPERTIES: |
+        zookeeper.address: zookeeper:2181
+        bind.listeners: FLUSS://coordinator-server:9123
+        default.replication.factor: 1
+        kv.snapshot.num-retained: ${SNAPSHOTS_RETAINED:-2}
+        remote.data.dir: file:///remote-data
+        remote.data.dirs: file:///remote-data
+    volumes:
+      - remote-data:/remote-data
+  tablet-server:
+    image: apache/fluss:1.0.0
+    command: tabletServer
+    depends_on: [coordinator-server]
+    environment:
+      FLUSS_PROPERTIES: |
+        zookeeper.address: zookeeper:2181
+        bind.listeners: FLUSS://tablet-server:9123
+        tablet-server.id: 0
+        data.dirs: /tmp/fluss/data
+        remote.data.dir: file:///remote-data
+        remote.data.dirs: file:///remote-data
+        kv.snapshot.interval: 5s
+    volumes:
+      - tablet-data:/tmp/fluss/data
+      - remote-data:/remote-data
+  jobmanager:
+    <<: *runtime
+    build:
+      context: ../first-storage
+      dockerfile: Dockerfile.flink
+    command: jobmanager
+    ports: ["127.0.0.1:${FLINK_UI_PORT:-18092}:8081"]
+    environment:
+      FLINK_PROPERTIES: *properties
+  taskmanager:
+    <<: *runtime
+    command: taskmanager
+    depends_on: [jobmanager]
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: jobmanager
+        parallelism.default: 1
+        taskmanager.numberOfTaskSlots: 2
+        taskmanager.memory.process.size: 2048m
+        taskmanager.memory.framework.off-heap.size: 256m
+  sql-client:
+    <<: *runtime
+    profiles: [tools]
+    command: /opt/flink/bin/sql-client.sh
+    environment:
+      FLINK_PROPERTIES: *properties
+    volumes:
+      - remote-data:/remote-data
+      - ./sql:/work/sql:ro
+  snapshot-inspector:
+    image: apache-fluss-book/storage-lifecycle-inspector:1.0.0-java17
+    pull_policy: never
+    build:
+      context: .
+      dockerfile: Dockerfile.inspector
+    profiles: [tools]
+    volumes:
+      - remote-data:/remote-data:ro
+volumes:
+  remote-data:
+  tablet-data:

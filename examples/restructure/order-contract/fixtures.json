@@ -1,0 +1,426 @@
+{
+  "contract_id": "book-orders-v1",
+  "status": "proposed",
+  "runtime_verified": false,
+  "order_event_fields": [
+    "event_id",
+    "order_id",
+    "customer_id",
+    "order_version",
+    "event_time",
+    "order_status",
+    "amount"
+  ],
+  "current_row_fields": [
+    "order_id",
+    "customer_id",
+    "order_status",
+    "amount",
+    "last_event_id",
+    "order_version",
+    "last_event_time"
+  ],
+  "timezone": "UTC",
+  "currency": "KRW",
+  "amount_encoding": "decimal string, scale 2",
+  "events": [
+    {
+      "event_id": "e1",
+      "order_id": "ord-00000001",
+      "customer_id": "cus-000001",
+      "order_version": 1,
+      "event_time": "2026-10-01T00:00:01.000Z",
+      "order_status": "created",
+      "amount": "15000.00"
+    },
+    {
+      "event_id": "e2",
+      "order_id": "ord-00000002",
+      "customer_id": "cus-000002",
+      "order_version": 1,
+      "event_time": "2026-10-01T00:00:02.000Z",
+      "order_status": "created",
+      "amount": "18000.00"
+    },
+    {
+      "event_id": "e3",
+      "order_id": "ord-00000001",
+      "customer_id": "cus-000001",
+      "order_version": 2,
+      "event_time": "2026-10-01T00:00:03.000Z",
+      "order_status": "paid",
+      "amount": "15000.00"
+    },
+    {
+      "event_id": "e4",
+      "order_id": "ord-00000002",
+      "customer_id": "cus-000002",
+      "order_version": 2,
+      "event_time": "2026-10-01T00:00:04.000Z",
+      "order_status": "cancelled",
+      "amount": "18000.00"
+    }
+  ],
+  "customers": [
+    {
+      "customer_id": "cus-000001",
+      "customer_name": "Orion Trading",
+      "customer_tier": "bronze",
+      "updated_at": "2026-10-01T00:00:00.000Z"
+    },
+    {
+      "customer_id": "cus-000002",
+      "customer_name": "Harbor Supply",
+      "customer_tier": "silver",
+      "updated_at": "2026-10-01T00:00:00.000Z"
+    }
+  ],
+  "customer_update": {
+    "customer_id": "cus-000001",
+    "customer_name": "Orion Trading",
+    "customer_tier": "gold",
+    "updated_at": "2026-10-01T00:00:05.000Z"
+  },
+  "normal": {
+    "deliveries": [
+      "e1",
+      "e2",
+      "e3",
+      "e4"
+    ],
+    "milestones": [
+      {
+        "after": "e1",
+        "history_rows": 1,
+        "current_rows": [
+          [
+            "ord-00000001",
+            "cus-000001",
+            "created",
+            "15000.00",
+            "e1",
+            1,
+            "2026-10-01T00:00:01.000Z"
+          ]
+        ]
+      },
+      {
+        "after": "e2",
+        "history_rows": 2,
+        "current_rows": [
+          [
+            "ord-00000001",
+            "cus-000001",
+            "created",
+            "15000.00",
+            "e1",
+            1,
+            "2026-10-01T00:00:01.000Z"
+          ],
+          [
+            "ord-00000002",
+            "cus-000002",
+            "created",
+            "18000.00",
+            "e2",
+            1,
+            "2026-10-01T00:00:02.000Z"
+          ]
+        ]
+      },
+      {
+        "after": "e3",
+        "history_rows": 3,
+        "current_rows": [
+          [
+            "ord-00000001",
+            "cus-000001",
+            "paid",
+            "15000.00",
+            "e3",
+            2,
+            "2026-10-01T00:00:03.000Z"
+          ],
+          [
+            "ord-00000002",
+            "cus-000002",
+            "created",
+            "18000.00",
+            "e2",
+            1,
+            "2026-10-01T00:00:02.000Z"
+          ]
+        ]
+      },
+      {
+        "after": "e4",
+        "history_rows": 4,
+        "current_rows": [
+          [
+            "ord-00000001",
+            "cus-000001",
+            "paid",
+            "15000.00",
+            "e3",
+            2,
+            "2026-10-01T00:00:03.000Z"
+          ],
+          [
+            "ord-00000002",
+            "cus-000002",
+            "cancelled",
+            "18000.00",
+            "e4",
+            2,
+            "2026-10-01T00:00:04.000Z"
+          ]
+        ]
+      }
+    ],
+    "final_history_amount_sum": "66000.00",
+    "final_current_amount_sum": "33000.00",
+    "paid_order_amount": "15000.00"
+  },
+  "counterexamples": {
+    "out_of_order": {
+      "deliveries": [
+        "e3",
+        "e1"
+      ],
+      "history_rows": 2,
+      "distinct_event_ids": 2,
+      "expected_applied_row": [
+        "ord-00000001",
+        "cus-000001",
+        "created",
+        "15000.00",
+        "e1",
+        1,
+        "2026-10-01T00:00:01.000Z"
+      ],
+      "business_latest_row": [
+        "ord-00000001",
+        "cus-000001",
+        "paid",
+        "15000.00",
+        "e3",
+        2,
+        "2026-10-01T00:00:03.000Z"
+      ]
+    },
+    "duplicate_append": {
+      "deliveries": [
+        "e1",
+        "e3",
+        "e3"
+      ],
+      "history_rows": 3,
+      "distinct_event_ids": 2,
+      "expected_applied_row": [
+        "ord-00000001",
+        "cus-000001",
+        "paid",
+        "15000.00",
+        "e3",
+        2,
+        "2026-10-01T00:00:03.000Z"
+      ],
+      "processed_count": 3,
+      "sum_order_version": 5
+    },
+    "same_payload_new_id": {
+      "deliveries": [
+        "e1",
+        "e3",
+        "e5"
+      ],
+      "extra_event": {
+        "event_id": "e5",
+        "order_id": "ord-00000001",
+        "customer_id": "cus-000001",
+        "order_version": 2,
+        "event_time": "2026-10-01T00:00:03.000Z",
+        "order_status": "paid",
+        "amount": "15000.00"
+      },
+      "normal_contract_valid": false,
+      "history_rows": 3,
+      "distinct_event_ids": 3,
+      "expected_applied_row": [
+        "ord-00000001",
+        "cus-000001",
+        "paid",
+        "15000.00",
+        "e5",
+        2,
+        "2026-10-01T00:00:03.000Z"
+      ]
+    },
+    "conflicting_event_id": {
+      "input": {
+        "event_id": "e3",
+        "order_id": "ord-00000001",
+        "customer_id": "cus-000001",
+        "order_version": 2,
+        "event_time": "2026-10-01T00:00:03.000Z",
+        "order_status": "cancelled",
+        "amount": "15000.00"
+      },
+      "normal_contract_valid": false,
+      "expected_storage_rejection": null,
+      "reason": "Same event_id has different payload; detect before normal ingestion."
+    }
+  },
+  "lookup": {
+    "before_update_event": "e1",
+    "after_update_event": "e3",
+    "customer_update_after_observed_event": "e1",
+    "expected_no_cache": {
+      "e1": "bronze",
+      "e3": "gold"
+    },
+    "expected_primed_cache_before_expiry": {
+      "e1": "bronze",
+      "e3": "bronze"
+    },
+    "expected_regular_join_after_update": {
+      "e1": "gold",
+      "e3": "gold"
+    },
+    "expiry_or_eviction_control_required": true,
+    "replay_of_e1_after_update_may_lookup_gold": true
+  },
+  "recovery": {
+    "checkpoint_after": [
+      "e1",
+      "e2"
+    ],
+    "append_after_checkpoint": [
+      "e3",
+      "e4"
+    ],
+    "aggregate_fields": [
+      "order_id",
+      "processed_count",
+      "sum_order_version"
+    ],
+    "before_checkpoint": [
+      [
+        "ord-00000001",
+        1,
+        1
+      ],
+      [
+        "ord-00000002",
+        1,
+        1
+      ]
+    ],
+    "after_restore": [
+      [
+        "ord-00000001",
+        2,
+        3
+      ],
+      [
+        "ord-00000002",
+        2,
+        3
+      ]
+    ],
+    "history_rows_after_restore": 4,
+    "distinct_event_ids_after_restore": 4,
+    "checkpoint_ids_and_offsets": "Measure actual values; assert relationships, not literal IDs."
+  },
+  "lake": {
+    "initial_inputs": [
+      "e1",
+      "e2"
+    ],
+    "initial_lake_rows": [
+      [
+        "ord-00000001",
+        "cus-000001",
+        "created",
+        "15000.00",
+        "e1",
+        1,
+        "2026-10-01T00:00:01.000Z"
+      ],
+      [
+        "ord-00000002",
+        "cus-000002",
+        "created",
+        "18000.00",
+        "e2",
+        1,
+        "2026-10-01T00:00:02.000Z"
+      ]
+    ],
+    "freeze_tiering_before": [
+      "e3",
+      "e4"
+    ],
+    "expected_frozen_lake": [
+      [
+        "ord-00000001",
+        "cus-000001",
+        "created",
+        "15000.00",
+        "e1",
+        1,
+        "2026-10-01T00:00:01.000Z"
+      ],
+      [
+        "ord-00000002",
+        "cus-000002",
+        "created",
+        "18000.00",
+        "e2",
+        1,
+        "2026-10-01T00:00:02.000Z"
+      ]
+    ],
+    "expected_fresh_union": [
+      [
+        "ord-00000001",
+        "cus-000001",
+        "paid",
+        "15000.00",
+        "e3",
+        2,
+        "2026-10-01T00:00:03.000Z"
+      ],
+      [
+        "ord-00000002",
+        "cus-000002",
+        "cancelled",
+        "18000.00",
+        "e4",
+        2,
+        "2026-10-01T00:00:04.000Z"
+      ]
+    ],
+    "expected_caught_up_lake": [
+      [
+        "ord-00000001",
+        "cus-000001",
+        "paid",
+        "15000.00",
+        "e3",
+        2,
+        "2026-10-01T00:00:03.000Z"
+      ],
+      [
+        "ord-00000002",
+        "cus-000002",
+        "cancelled",
+        "18000.00",
+        "e4",
+        2,
+        "2026-10-01T00:00:04.000Z"
+      ]
+    ],
+    "snapshot_ids": "Record actual IDs; frozen stays same and catch-up advances."
+  }
+}

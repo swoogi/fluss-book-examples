@@ -1,0 +1,13 @@
+# syntax=docker/dockerfile:1
+FROM apache-fluss-book/flink:2.3.0-fluss-1.0.0-first-storage-java17 AS connector
+FROM eclipse-temurin:17-jdk@sha256:abb3826b404269a005829b63e2e7bd48a7be32115ab7ba9fa0d8cba834360eef AS build
+COPY --from=connector /opt/flink/lib/fluss-flink-2.3-1.0.0.jar /opt/fluss/client.jar
+ADD --checksum=sha256:c214958b07816cb4412b30c7bdbd4308ffdc6ba2a83767b8f3a9229cbd9274d6 \
+    https://repo.maven.apache.org/maven2/org/slf4j/slf4j-nop/1.7.36/slf4j-nop-1.7.36.jar \
+    /opt/fluss/slf4j-nop.jar
+COPY src/SnapshotInspector.java /src/SnapshotInspector.java
+RUN javac -cp /opt/fluss/client.jar -d /opt/fluss/classes \
+    /src/SnapshotInspector.java
+FROM eclipse-temurin:17-jre@sha256:e4f018a55645ad204892e44eb35437518d7e108ba2a2dce305024ab371d24876
+COPY --from=build /opt/fluss /opt/fluss
+ENTRYPOINT ["java", "-cp", "/opt/fluss/client.jar:/opt/fluss/slf4j-nop.jar:/opt/fluss/classes", "SnapshotInspector"]

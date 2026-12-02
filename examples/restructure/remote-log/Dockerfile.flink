@@ -1,0 +1,17 @@
+# syntax=docker/dockerfile:1
+FROM eclipse-temurin:17-jdk@sha256:abb3826b404269a005829b63e2e7bd48a7be32115ab7ba9fa0d8cba834360eef AS build
+ADD --checksum=sha256:08abd47647dc57fcf48af629ffb64c9b5c2e91dfcefd7929e8fae056342b1b30 \
+    https://repo.maven.apache.org/maven2/org/apache/fluss/fluss-flink-2.3/1.0.0/fluss-flink-2.3-1.0.0.jar \
+    /build/client.jar
+COPY src/LogMetadata.java /build/LogMetadata.java
+RUN javac -cp /build/client.jar -d /build/classes /build/LogMetadata.java
+
+FROM flink:2.3.0-scala_2.12-java17@sha256:49413f4ea849373e3448a879dd4bb65d54d2a7562a0f5bacce613a3c1fb840f5
+USER root
+COPY --from=build /build/client.jar /opt/flink/lib/fluss-flink-2.3-1.0.0.jar
+COPY --from=build /build/classes /opt/probe
+ADD --checksum=sha256:5226480ec1905e7b90f5684fa7736580ed0be0de082697f82fb467bbe99a8a00 \
+    https://repo.maven.apache.org/maven2/org/apache/fluss/fluss-fs-s3/1.0.0/fluss-fs-s3-1.0.0.jar \
+    /opt/flink/lib/fluss-fs-s3-1.0.0.jar
+RUN chmod 0644 /opt/flink/lib/fluss-*.jar
+USER flink

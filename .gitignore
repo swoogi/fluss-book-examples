@@ -1,0 +1,16 @@
+.DS_Store
+.env
+.env.*
+*.local.yml
+*.local.yaml
+*.log
+*.class
+__pycache__/
+.runtime/
+build/
+target/
+data/
+checkpoints/
+savepoints/
+results/
+/test-results/

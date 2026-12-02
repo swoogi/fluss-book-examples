@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Redirect ONLY the exact D2 compose invocation used by its checked-in helpers.
+# All other Docker invocations pass through without changes.
+: "${E1_REAL_DOCKER:?Source the E1 environment wrapper first}"
+: "${E1_BASE_DIR:?Missing D2 path}"
+: "${E1_EXAMPLE_DIR:?Missing E1 path}"
+if [[ ${1:-} == compose && ${2:-} == -f && \
+      ${3:-} == "$E1_BASE_DIR/docker-compose.yml" ]]; then
+  shift 3
+  exec "$E1_REAL_DOCKER" compose \
+    --project-directory "$E1_BASE_DIR" \
+    --project-name fluss-book-observability \
+    -f "$E1_BASE_DIR/docker-compose.yml" \
+    -f "$E1_EXAMPLE_DIR/docker-compose.yml" "$@"
+fi
+exec "$E1_REAL_DOCKER" "$@"

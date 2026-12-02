@@ -1,0 +1,85 @@
+# Overlay on ../lakehouse-union/docker-compose.yml; use ./compose.sh.
+# Multiline properties replace the base scalar; keep all D2 storage settings.
+services:
+  coordinator-server:
+    ports:
+      - "127.0.0.1:${COORDINATOR_METRICS_PORT:-19249}:9249"
+    environment:
+      FLUSS_PROPERTIES: |
+        zookeeper.address: zookeeper:2181
+        bind.listeners: FLUSS://coordinator-server:9123
+        remote.data.dirs: file:///remote-data
+        remote.data.dir: file:///remote-data
+        default.replication.factor: 1
+        datalake.enabled: true
+        datalake.format: paimon
+        datalake.paimon.metastore: filesystem
+        datalake.paimon.warehouse: file:///warehouse/paimon
+        metrics.reporters: prometheus
+        metrics.reporter.prometheus.port: 9249
+  tablet-server:
+    ports:
+      - "127.0.0.1:${TABLET_METRICS_PORT:-19250}:9249"
+    environment:
+      FLUSS_PROPERTIES: |
+        zookeeper.address: zookeeper:2181
+        bind.listeners: FLUSS://tablet-server:9123
+        tablet-server.id: 0
+        data.dirs: /tmp/fluss/data
+        remote.data.dirs: file:///remote-data
+        remote.data.dir: file:///remote-data
+        datalake.enabled: true
+        datalake.format: paimon
+        datalake.paimon.metastore: filesystem
+        datalake.paimon.warehouse: file:///warehouse/paimon
+        metrics.reporters: prometheus
+        metrics.reporter.prometheus.port: 9249
+  jobmanager:
+    ports:
+      - "127.0.0.1:${JOBMANAGER_METRICS_PORT:-19251}:9250"
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: jobmanager
+        metrics.reporters: prom
+        metrics.reporter.prom.factory.class: org.apache.flink.metrics.prometheus.PrometheusReporterFactory
+        metrics.reporter.prom.port: 9250
+  taskmanager:
+    ports:
+      - "127.0.0.1:${TASKMANAGER_METRICS_PORT:-19252}:9250"
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: jobmanager
+        taskmanager.numberOfTaskSlots: 4
+        taskmanager.memory.process.size: 2048m
+        taskmanager.memory.framework.off-heap.size: 256m
+        metrics.reporters: prom
+        metrics.reporter.prom.factory.class: org.apache.flink.metrics.prometheus.PrometheusReporterFactory
+        metrics.reporter.prom.port: 9250
+  prometheus:
+    image: prom/prometheus:v3.13.1
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-19090}:9090"
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+    volumes:
+      - ${E1_EXAMPLE_DIR:?Use compose.sh}/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+  grafana:
+    image: grafana/grafana:13.1.0
+    depends_on:
+      - prometheus
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-13001}:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: local-e1-only
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - ${E1_EXAMPLE_DIR:?Use compose.sh}/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ${E1_EXAMPLE_DIR:?Use compose.sh}/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+volumes:
+  prometheus-data:
+  grafana-data:

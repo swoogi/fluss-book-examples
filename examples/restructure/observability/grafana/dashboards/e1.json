@@ -1,0 +1,220 @@
+{
+  "uid": "fluss-book-e1",
+  "title": "E1 · 입력, tiering, lake 결과",
+  "schemaVersion": 39,
+  "version": 1,
+  "timezone": "utc",
+  "refresh": "2s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "tags": [
+    "E1",
+    "lab"
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "입력 · 주문 테이블 기록률",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "e1-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "fluss_tabletserver_table_messagesInPerSecond{database=\"commerce\",table=\"orders_latest\"}",
+          "legendFormat": "{{table}} / {{tablet_type}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix:records/s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "description": "Fluss table Meter reported rate; not end-to-end latency. Missing data remains missing; never substitute zero."
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "처리 · tiering 읽기량 / 초 (60초 창)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "e1-prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "flink_taskmanager_job_task_operator_fluss_tieringService_readBytesPerSecond",
+          "legendFormat": "{{job_id}} / {{subtask_index}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "description": "Tiering reader Meter, 60s window; use directly, not rate(). Missing data remains missing; never substitute zero."
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "저장 · lake에 아직 반영되지 않은 로그 레코드",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "e1-prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "fluss_tabletserver_table_bucket_lakeTiering_pendingRecords{database=\"commerce\",table=\"orders_latest\"}",
+          "legendFormat": "{{table}} / bucket {{bucket}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "description": "Latest local log versus tiered lake log; -1 can mean unavailable. Missing data remains missing; never substitute zero."
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "수집 · reporter 접속 성공 여부",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "e1-prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 8,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up{job=~\"fluss-.*|flink-.*\"}",
+          "legendFormat": "{{job}} / {{instance}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "description": "Scrape target reachability; not Flink job state. Missing data remains missing; never substitute zero."
+    },
+    {
+      "id": 5,
+      "type": "text",
+      "title": "같은 시간창에서 상태와 결과를 대조",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 8,
+        "h": 7
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "REST `jobs/overview`의 tiering job ID와 RUNNING → CANCELED → 새 job RUNNING을 증적의 `markers.json` 및 `samples/*/observation.json`에서 확인한다.\n\n`up`은 exporter 접속 여부다. 작업 상태나 데이터 정합성은 뜻하지 않는다.\n\n입력 e1/e2 → e3/e4, Paimon snapshot/offset, 전체 7열 행과 관측 시각을 함께 비교한다. 짧은 SQL 작업은 scrape에서 빠질 수 있다."
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "저장 · 로그와 lake timestamp 차이",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "e1-prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 8,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "fluss_tabletserver_table_bucket_lakeTiering_timestampLag{database=\"commerce\",table=\"orders_latest\"}",
+          "legendFormat": "{{table}} {{bucket}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "description": "Local log timestamp versus latest tiered lake log timestamp."
+    }
+  ]
+}
