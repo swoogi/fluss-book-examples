@@ -112,7 +112,8 @@ D2의 읽기 SQL을 실행하므로 임시 batch SELECT job이 생길 수 있지
 `start-tiering.sh` 출력의 32자리 job ID를 저장한다.
 
 ```bash
-read -r -p "출력된 최초 작업 ID: " first_job_id
+printf '출력된 최초 작업 ID: '
+read -r first_job_id
 ./wait-for-job-state.sh "$first_job_id" RUNNING --timeout 180
 ./wait-for-rows.sh expected/frozen.rows 180
 ./observe-lake.sh
@@ -145,7 +146,8 @@ Fluss catalog Union Read는 `expected/latest.rows`의 e3/e4가 돼야 한다.
 
 ```bash
 ./start-tiering.sh
-read -r -p "출력된 새 작업 ID: " second_job_id
+printf '출력된 새 작업 ID: '
+read -r second_job_id
 ./wait-for-job-state.sh "$second_job_id" RUNNING --timeout 180
 ./wait-for-rows.sh expected/latest.rows 180
 ./observe-lake.sh

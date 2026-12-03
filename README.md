@@ -2,6 +2,8 @@
 
 **Flink SQL로 만드는 주문 파이프라인** · 송정욱 지음
 
+[English lab guide](README.en.md)
+
 두 주문의 상태를 바꿔 가며 Fluss에 쌓이는 이력과 주문별 현재 행을 비교한다.
 같은 주문으로 고객 정보 조회, 체크포인트 복구, Paimon 통합 조회와 지연 관측까지 실습한다.
 
@@ -17,13 +19,11 @@
 docker info
 docker compose version
 python3 --version
-cd examples/restructure/first-storage
-docker compose config --quiet
+(cd examples/restructure/first-storage && docker compose config --quiet)
 ```
 
 마지막 명령이 오류 없이 끝나면 [2장 실습 안내](examples/restructure/first-storage/README.md)의
-‘단계별 실행과 결과’를 따라간다. 이미 위 명령으로 첫 실습 폴더에 들어왔다면
-이미지 빌드부터 시작한다. 첫 실습에서는 주문이 결제 상태로 바뀐 뒤에도 이력에서
+‘단계별 실행과 결과’를 따라간다. 구성 점검 후에도 현재 위치는 압축을 푼 루트다. 첫 실습에서는 주문이 결제 상태로 바뀐 뒤에도 이력에서
 이전 생성 이벤트를 읽을 수 있는지 확인한다.
 
 예제는 Fluss 1.0.0, Flink 2.3.0, Java 17을 기준으로 한다. Flink SQL 클라이언트와
