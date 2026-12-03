@@ -11,8 +11,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT.parents[1] / 'common'))
+from observation_deadline import seconds_left, wait_until
 from order_rows import order_rows
 
+RETRY_ERRORS = (OSError, ValueError, subprocess.SubprocessError)
 COMPOSE = ["docker", "compose", "-f", str(ROOT / "docker-compose.yml")]
 FROZEN = (ROOT / "expected/frozen.rows").read_text().splitlines()
 LATEST = (ROOT / "expected/latest.rows").read_text().splitlines()
@@ -37,23 +39,9 @@ def command(argv, name, timeout=180):
     return result.stdout
 
 
-def rest(path):
-    with urllib.request.urlopen(args.rest_url + path, timeout=10) as response:
+def rest(path, deadline):
+    with urllib.request.urlopen(args.rest_url + path, timeout=min(10, seconds_left(deadline))) as response:
         return json.load(response)
-
-
-def wait_until(name, read, predicate, timeout=180):
-    deadline = time.monotonic() + timeout
-    last = None
-    while time.monotonic() < deadline:
-        try:
-            last = read()
-        except (OSError, ValueError, subprocess.SubprocessError):
-            last = None
-        if predicate(last):
-            return last
-        time.sleep(2)
-    raise RuntimeError(f"Timed out after {timeout}s waiting for {name}; last={last}")
 
 
 def sql(name, label):
@@ -69,8 +57,10 @@ def union(label):
     return rows
 
 
-def lake(label):
-    output = command([str(ROOT / "observe-lake.sh")], label, timeout=75)
+def lake(label, deadline=None):
+    limit = 75 if deadline is None else min(75, seconds_left(deadline))
+    probe_seconds = max(1, min(60, int(limit)))
+    output = command([str(ROOT / "observe-lake.sh"), str(probe_seconds)], label, timeout=limit)
     rows = sorted(output.splitlines())
     (args.evidence / (label + ".rows")).write_text("\n".join(rows) + "\n")
     return rows
@@ -85,8 +75,8 @@ def metadata(label):
 
 def wait_job_state(job_id, state, limit):
     return wait_until(
-        f"job {job_id}={state}", lambda: rest("/jobs/" + job_id),
-        lambda job: bool(job and job.get("state") == state), timeout=limit,
+        f"job {job_id}={state}", lambda deadline: rest("/jobs/" + job_id, deadline),
+        lambda job: bool(job and job.get("state") == state), timeout=limit, retry_on=RETRY_ERRORS,
     )
 
 
@@ -97,8 +87,8 @@ try:
     command(COMPOSE + ["build", "jobmanager"], "build", timeout=900)
     command(COMPOSE + ["up", "-d", "--no-build"], "compose-up", timeout=120)
     overview = wait_until(
-        "Flink TaskManager", lambda: rest("/overview"),
-        lambda value: bool(value and value.get("taskmanagers", 0) > 0), timeout=90,
+        "Flink TaskManager", lambda deadline: rest("/overview", deadline),
+        lambda value: bool(value and value.get("taskmanagers", 0) > 0), timeout=90, retry_on=RETRY_ERRORS,
     )
     save("flink-overview.json", overview)
 
@@ -110,8 +100,8 @@ try:
         raise RuntimeError("Could not extract Flink tiering job ID from start output")
     first_job_id = matches[-1]
     wait_job_state(first_job_id, "RUNNING", 180)
-    wait_until("initial lake rows", lambda: lake("lake-initial-last"),
-               lambda rows: rows == FROZEN, timeout=180)
+    wait_until("initial lake rows", lambda deadline: lake("lake-initial-last", deadline),
+               lambda rows: rows == FROZEN, timeout=180, retry_on=RETRY_ERRORS)
     initial_union = union("union-initial")
     if initial_union != FROZEN:
         raise RuntimeError("Initial Fluss table rows differ from e1/e2 fixture: " + str(initial_union))
@@ -154,8 +144,8 @@ try:
         raise RuntimeError("Could not extract restarted Flink tiering job ID")
     second_job_id = matches[-1]
     wait_job_state(second_job_id, "RUNNING", 180)
-    final_lake = wait_until("lake catches up to e3/e4", lambda: lake("lake-final-last"),
-                            lambda rows: rows == LATEST, timeout=180)
+    final_lake = wait_until("lake catches up to e3/e4", lambda deadline: lake("lake-final-last", deadline),
+                            lambda rows: rows == LATEST, timeout=180, retry_on=RETRY_ERRORS)
     final_union = union("union-final")
     final_snapshot = metadata("snapshot-final")
     if final_union != LATEST:

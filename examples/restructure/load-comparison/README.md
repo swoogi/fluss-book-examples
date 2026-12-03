@@ -130,6 +130,10 @@ payload 전체 내용을 대조한다. Table 생성·append·flush를 수행하�
 문자열이 같고, event ID와 sequence·offset까지 일치해야 통과한다. 따로 저장한
 `payload_sha256`은 입력 조건 추적용이며 행 내용 검증을 대신하지 않는다.
 
+재검사가 실패하면 이전 `comparison.md`와 `comparison.json`을 지우고 제외 사유를
+`comparison-failure.json`에 남긴다. 다시 통과하면 실패 기록을 지우고 비교표를 갱신한다.
+원시 측정 자료는 보존한다.
+
 `comparison.md`에는 각 반복의 p50/p95/p99와 records/s가 있고, 조건별 중앙값·최솟값·
 최댓값·변동계수가 이어진다. p99의 중앙값은 세 반복 p99의 중앙값이다. 모든 반복의
 원시 latency를 합친 p99로 바꾸지 않는다. 결과 하나의 값만으로 조건 효과를 판정하지 않는다.

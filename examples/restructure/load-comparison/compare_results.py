@@ -2,17 +2,21 @@
 """Read saved E3 results only; adapted from CH28 comparison/validation checks."""
 import argparse
 import csv
+import fcntl
 import json
 import math
+import os
 from pathlib import Path
 import re
 import statistics
+import tempfile
 
 ORDER = [('a01', 1), ('b01', 64), ('b02', 64), ('a02', 1), ('a03', 1), ('b03', 64)]
 FIXED = ('seed', 'records', 'warmup_records', 'payload_bytes', 'payload_sha256',
          'measurement', 'in_flight_definition', 'client_writer_batch_timeout',
          'client_writer_acks', 'client_writer_rpc_in_flight_per_bucket', 'bucket_count',
          'replication_factor', 'java_version')
+COMPARISON_ERRORS = (OSError, ValueError, KeyError, TypeError, ArithmeticError, csv.Error)
 METRICS = ('write_records_per_second', 'append_ack_latency_p50_ms',
            'append_ack_latency_p95_ms', 'append_ack_latency_p99_ms')
 BINS_MS = [0, 0.1, 0.5, 1, 2, 5, 10, 25, 50, 100, 250, 1000, math.inf]
@@ -147,17 +151,7 @@ def compare(evidence):
                        'No throughput threshold, product comparison, SQL end-to-end latency, or adoption recommendation.']}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('evidence', type=Path)
-    args = parser.parse_args()
-    try:
-        summary = compare(args.evidence)
-    except (OSError, ValueError, KeyError) as error:
-        (args.evidence / 'comparison-failure.json').write_text(
-            json.dumps({'status': 'excluded', 'error': str(error)}, indent=2) + '\n')
-        raise SystemExit(str(error)) from error
-    (args.evidence / 'comparison.json').write_text(json.dumps(summary, indent=2) + '\n')
+def markdown_report(summary):
     lines = ['# E3 single-variable comparison', '', 'Observed repetitions and variation; author interpretation pending.', '',
              '| run | app cap | records/s | p50 ms | p95 ms | p99 ms | resource intervals |',
              '|---|---:|---:|---:|---:|---:|---:|']
@@ -175,8 +169,48 @@ def main():
     lines.extend(['', 'Resource peaks cover the entire client run, not only measured append.',
                   'Missing write-window resource samples remain missing.',
                   'These local observations do not establish production SLO or capacity.', ''])
-    (args.evidence / 'comparison.md').write_text('\n'.join(lines))
-    print('\n'.join(lines))
+    return '\n'.join(lines)
+
+
+def publish_comparison(evidence):
+    # Serialize rechecks in this evidence directory. Clear only derived results.
+    directory = os.open(evidence, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        report = evidence / 'comparison.md'
+        summary_file = evidence / 'comparison.json'
+        failure = evidence / 'comparison-failure.json'
+        for previous in (report, summary_file, failure):
+            previous.unlink(missing_ok=True)
+        with tempfile.TemporaryDirectory(dir=evidence) as staging:
+            pending = Path(staging)
+            try:
+                summary = compare(evidence)
+                report_text = markdown_report(summary)
+                (pending / report.name).write_text(report_text)
+                (pending / summary_file.name).write_text(json.dumps(summary, indent=2) + '\n')
+                (pending / summary_file.name).replace(summary_file)
+                (pending / report.name).replace(report)
+            except COMPARISON_ERRORS as error:
+                report.unlink(missing_ok=True)
+                summary_file.unlink(missing_ok=True)
+                (pending / failure.name).write_text(
+                    json.dumps({'status': 'excluded', 'error': str(error)}, indent=2) + '\n')
+                (pending / failure.name).replace(failure)
+                raise
+        return report_text
+    finally:
+        os.close(directory)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('evidence', type=Path)
+    args = parser.parse_args()
+    try:
+        print(publish_comparison(args.evidence))
+    except COMPARISON_ERRORS as error:
+        raise SystemExit(str(error)) from error
 
 
 if __name__ == '__main__':

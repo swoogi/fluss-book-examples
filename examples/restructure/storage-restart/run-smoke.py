@@ -14,6 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT.parents[1] / 'common'))
+from observation_deadline import seconds_left, wait_until
 from order_rows import order_rows
 
 COMPOSE = ["docker", "compose", "-f", str(ROOT / "docker-compose.yml")]
@@ -61,41 +62,28 @@ def call(argv, name, timeout=120, env=None, expected=None):
     return result, output
 
 
-def rest(path, method=None):
+def rest(path, method=None, timeout=10):
     request = urllib.request.Request(args.rest_url + path, method=method)
-    with urllib.request.urlopen(request, timeout=10) as response:
+    with urllib.request.urlopen(request, timeout=timeout) as response:
         raw = response.read().decode("utf-8")
     return json.loads(raw) if raw else {}
 
 
-def wait_until(name, read, predicate, timeout, interval=2):
-    deadline = time.monotonic() + timeout
-    last = None
-    while time.monotonic() < deadline:
-        try:
-            last = read()
-        except (OSError, ValueError, urllib.error.URLError, subprocess.SubprocessError):
-            last = None
-        if predicate(last):
-            return last
-        time.sleep(min(interval, max(0, deadline - time.monotonic())))
-    raise RuntimeError(f"Timed out after {timeout}s waiting for {name}; last={last}")
-
-
-def jobs():
-    value = rest("/jobs/overview")
+def jobs(timeout=10):
+    value = rest("/jobs/overview", timeout=timeout)
     return {job["jid"]: job for job in value.get("jobs", []) if "jid" in job}
 
 
-def job_detail(job_id):
-    return rest("/jobs/" + job_id)
+def job_detail(job_id, timeout=10):
+    return rest("/jobs/" + job_id, timeout=timeout)
 
 
-def sql(name, label, timeout=90):
+def sql(name, label, timeout=90, deadline=None):
     env = os.environ.copy()
     env["SQL_CLIENT_TIMEOUT_SECONDS"] = str(timeout)
+    host_timeout = timeout + 12 if deadline is None else min(timeout + 12, seconds_left(deadline))
     result, output = call([str(ROOT / "run-sql.sh"), name], label,
-                          timeout=timeout + 12, env=env, expected="caller-checks")
+                          timeout=host_timeout, env=env, expected="caller-checks")
     return result, output
 
 
@@ -166,9 +154,9 @@ def cancel_lingering_jobs(before_ids, label):
                 label + "-cancel-job-" + job_id, timeout=15, expected="caller-checks")
             canceled[job_id] = {"cancel_request_exit": response.returncode, "response": output}
             final = wait_until("fault query job canceled/terminal",
-                               lambda jid=job_id: job_detail(jid),
+                               lambda deadline: job_detail(job_id, timeout=min(10, seconds_left(deadline))),
                                lambda value: bool(value and value.get("state") in TERMINAL),
-                               timeout=30)
+                               timeout=30, retry_on=(OSError, ValueError, subprocess.SubprocessError))
             canceled[job_id]["final_state"] = final.get("state")
         else:
             canceled[job_id] = {"final_state": state}
@@ -269,28 +257,26 @@ try:
     if new_identity["state"] != "running":
         raise RuntimeError(f"TabletServer did not return to running state: {new_identity['state']}")
 
-    deadline = time.monotonic() + 180
-    recovery_attempt = 0
-    recovered = []
     recovery_outputs = []
-    while time.monotonic() < deadline:
-        recovery_attempt += 1
-        remaining = max(1, int(deadline - time.monotonic()))
-        sql_timeout = min(60, remaining)
-        before_attempt_jobs = set(jobs())
-        result, output = sql("observe-current.sql", f"observe-recovered-attempt-{recovery_attempt}",
-                             timeout=sql_timeout)
-        recovered = order_rows(output) if result.returncode == 0 else []
-        recovery_outputs.append({"attempt": recovery_attempt, "exit_code": result.returncode,
-                                 "rows": recovered})
-        if result.returncode == 0 and recovered == sorted(EXPECTED):
-            break
-        cancel_lingering_jobs(before_attempt_jobs, f"recovery-attempt-{recovery_attempt}")
-        time.sleep(min(2, max(0, deadline - time.monotonic())))
-    else:
-        raise RuntimeError(f"Rows did not recover within 180s: {recovery_outputs}")
-    if recovered != sorted(EXPECTED):
-        raise RuntimeError(f"Recovered rows differ from frozen e1/e2 fixture: {recovered}")
+
+    def observe_recovery(deadline):
+        attempt = len(recovery_outputs) + 1
+        before = set(jobs(timeout=min(10, seconds_left(deadline))))
+        limit = max(1, min(60, int(seconds_left(deadline))))
+        try:
+            result, output = sql("observe-current.sql", f"observe-recovered-attempt-{attempt}",
+                                 timeout=limit, deadline=deadline)
+        except subprocess.TimeoutExpired:
+            cancel_lingering_jobs(before, f"recovery-attempt-{attempt}")
+            raise
+        rows = order_rows(output) if result.returncode == 0 else []
+        recovery_outputs.append({"attempt": attempt, "exit_code": result.returncode, "rows": rows})
+        if result.returncode or rows != sorted(EXPECTED):
+            cancel_lingering_jobs(before, f"recovery-attempt-{attempt}")
+        return rows
+
+    recovered = wait_until("recovered e1/e2 rows", observe_recovery,
+                           lambda rows: rows == sorted(EXPECTED), timeout=180)
     save_text("recovered.rows", "\n".join(recovered) + "\n")
     save("recovery-attempts.json", recovery_outputs)
 
