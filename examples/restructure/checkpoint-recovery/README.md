@@ -31,8 +31,9 @@
 아래 경로는 예시이며 cleanup 이후에도 남는다.
 
 ```bash
-evidence="$PWD/evidence/reader-run"
-mkdir -p "$evidence"
+mkdir -p results
+evidence=$(mktemp -d "$PWD/results/run.XXXXXXXX")
+printf '%s\n' "$evidence"
 docker compose build jobmanager
 docker compose up -d --no-build
 python3 check.py ready --evidence "$evidence"
@@ -175,7 +176,10 @@ docker compose logs --no-color > "$evidence/containers.log"
 checkpoint·추가 입력·장애·복원·작업 취소를 실행한다. 같은 핵심 함수를 재사용한다.
 
 ```bash
-./run-smoke.sh /absolute/evidence-directory
+mkdir -p results
+smoke_dir=$(mktemp -d "$PWD/results/smoke.XXXXXXXX")
+printf '%s\n' "$smoke_dir"
+./run-smoke.sh "$smoke_dir"
 ```
 
 

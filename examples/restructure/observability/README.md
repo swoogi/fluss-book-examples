@@ -100,6 +100,9 @@ D2의 읽기 SQL을 실행하므로 임시 batch SELECT job이 생길 수 있지
 입력하거나 tiering job을 변경하지 않는다.
 
 ```bash
+mkdir -p results
+run_dir=$(mktemp -d "$PWD/results/run.XXXXXXXX")
+printf '%s\n' "$run_dir"
 ./compose.sh build jobmanager
 ./compose.sh pull prometheus grafana
 ./start.sh
@@ -119,7 +122,7 @@ read -r first_job_id
 ./observe-lake.sh
 ./observe-union.sh
 ./observe-metadata.sh
-./observe-metrics.sh --output /absolute/evidence/initial --label initial
+./observe-metrics.sh --output "$run_dir/initial" --label initial
 ```
 
 Paimon과 Fluss catalog 모두 `expected/frozen.rows`의 e1/e2 전체 7열 행인지 읽는다.
@@ -130,12 +133,13 @@ metadata 출력에서 snapshot ID, `fluss-offsets` URI, offset sidecar 내용을
 
 ```bash
 ./cancel-tiering.sh "$first_job_id"
+./observe-metrics.sh --output "$run_dir/frozen" --label frozen
 ./run-sql.sh 04-write-updates.sql
 ./wait-for-job-state.sh "$first_job_id" CANCELED --timeout 60
 ./observe-lake.sh
 ./observe-union.sh
 ./observe-metadata.sh
-./observe-metrics.sh --output /absolute/evidence/lagging --label lagging
+./observe-metrics.sh --output "$run_dir/lagging" --label lagging
 ```
 
 이때 Paimon은 e1/e2이고 snapshot/offset은 취소 뒤 값에서 전진하지 않는다.
@@ -153,7 +157,7 @@ read -r second_job_id
 ./observe-lake.sh
 ./observe-union.sh
 ./observe-metadata.sh
-./observe-metrics.sh --output /absolute/evidence/caught-up --label caught-up
+./observe-metrics.sh --output "$run_dir/catchup" --label caught-up
 ```
 
 재개 뒤 Paimon과 Union Read 전체 행이 e3/e4로 일치하고 snapshot 및 offset이
@@ -198,12 +202,12 @@ Reporter `up` panel은 접속 확인용이다. 처리 상태는 REST `jobs/overv
 컨테이너 및 volume을 확인하며, 기존 자원이 있으면 실패한다.
 
 ```bash
-./run-smoke.sh --evidence /absolute/evidence/e1-new-run
-# D2 이미지가 이미 준비돼 있으면 빌드만 생략한다.
-./run-smoke.sh --skip-build --evidence /absolute/evidence/e1-new-run
+mkdir -p results
+smoke_dir=$(mktemp -d "$PWD/results/smoke.XXXXXXXX")
+./run-smoke.sh --evidence "$smoke_dir"
 ```
 
-두 명령 중 하나를 선택하며 같은 증적 경로를 재사용하지 않는다. 회귀는 초기 행,
+9장 이미지가 준비돼 있으면 위 명령에 `--skip-build`를 추가할 수 있다. 회귀는 초기 행,
 취소, 최신 입력/고정 lake, 재개/일치 순서로 진행한다. 4개의 reporter target 모두
 정상인지 최대 90초 기다린다. 계층화 작업 RUNNING 최대 180초, 취소 최대 60초,
 Paimon 예상 행 최대 180초, SQL Client 최대 120초를 사용한다. 취소된 상태에서
@@ -223,11 +227,11 @@ labels·samples, 누락 여부를 저장한다. snapshot JSON에는 실제 offse
 
 ## 종료와 문제 해결
 
-삭제 전에 필요한 metadata, 전체 행, raw samples와 컨테이너 로그를 호스트에 저장한다.
+수동 실습을 마치면 삭제 전에 필요한 metadata, 전체 행, raw samples와 컨테이너 로그를 호스트에 저장한다.
 그다음 E1 전용 컨테이너·network·volume을 삭제한다. 호스트 증적은 보존한다.
 
 ```bash
-./save-logs.sh /absolute/evidence/e1-new-run/containers-before-cleanup.log
+./save-logs.sh "$run_dir/containers.log"
 ./cleanup.sh
 ./compose.sh ps -a
 ./volume-list.sh

@@ -23,24 +23,28 @@
 
 ```bash
 cd examples/restructure/first-storage
+mkdir -p results
+run_dir=$(mktemp -d "$PWD/results/run.XXXXXXXX")
+printf '%s\n' "$run_dir"
 docker compose build jobmanager
 docker compose up -d --no-build
-python3 check.py ready
+python3 check.py ready --evidence "$run_dir"
 ./run-sql.sh sql/01-create.sql
-python3 check.py observe --stage empty
+python3 check.py observe --stage empty --evidence "$run_dir"
 ./run-sql.sh sql/02-insert-created.sql
-python3 check.py observe --stage created
+python3 check.py observe --stage created --evidence "$run_dir"
 ./run-sql.sh sql/03-insert-paid.sql
-python3 check.py observe --stage paid
+python3 check.py observe --stage paid --evidence "$run_dir"
 ./run-sql.sh sql/04-insert-cancelled.sql
-python3 check.py observe --stage cancelled
+python3 check.py observe --stage cancelled --evidence "$run_dir"
 ./run-sql.sh sql/05-delete-current.sql
-python3 check.py observe --stage deleted
+python3 check.py observe --stage deleted --evidence "$run_dir"
 ```
 
 `ready`는 TaskManager·slot 등록을 최대 90초 기다린다. Fluss 연결·테이블 경로는
 `01-create.sql` 실행으로 확인한다. `observe`는 `sql/observe.sql`의 배치 조회만 수행하고
 입력·삭제를 실행하지 않는다. SQL·실제 행·판정이 화면에 이어서 표시된다.
+검사기는 예상하지 않은 이벤트 ID나 주문 키가 있는 행까지 포함해 전체 결과를 대조한다.
 판정 없이 직접 조회하려면 `./run-sql.sh sql/observe.sql`을 사용한다.
 
 | 관찰 지점 | Log 행 | PK 현재 행 | ord-00000002 현재 값 |
@@ -80,7 +84,7 @@ SQL 파일 하나의 실행 상한은 120초다. DML은 `table.dml-sync=true`로
 
 ```bash
 ./run-sql.sh sql/negative-delete-log.sql
-python3 check.py observe --stage deleted
+python3 check.py observe --stage deleted --evidence "$run_dir/after-rejected-delete"
 ```
 
 ## 실습 전용 설정
@@ -94,23 +98,26 @@ python3 check.py observe --stage deleted
 메모리 요구가 늘어나므로 운영의 성능 권장값으로 사용하지 않는다. 동시 writer를
 추가하면 현재 실습의 입력 순서·DELETE 판정 조건부터 다시 정의해야 한다.
 
-## 전체 회귀와 종료
-
-`run-smoke.sh`는 기동·DDL·입력·조회·삭제·실패 요청까지 수행하는 내부 회귀다.
-독자 경로와 같은 SQL을 사용하며 빈 환경에서 시작해야 한다. 호스트 증적은 별도 경로다.
-
-```bash
-./run-smoke.sh "$PWD/../../../test-results/tmp/first-storage"
-```
+## 종료와 선택 회귀
 
 종료 전에 필요한 화면 출력과 컨테이너 로그를 저장한다.
 
 ```bash
-mkdir -p ../../../test-results/tmp
-docker compose logs --no-color > ../../../test-results/tmp/first-storage.log
+docker compose logs --no-color > "$run_dir/containers.log"
 ./cleanup.sh
 ```
 
 `cleanup.sh`는 이 Compose project의 컨테이너·네트워크·named volume을 삭제하고
 호스트 보고서·로그는 보존한다. 재실습은 빈 환경의 첫 단계부터 진행한다.
 검증 상태는 `metadata.yml`에 기록했다.
+
+`run-smoke.sh`는 기동·DDL·입력·조회·삭제·실패 요청까지 수행하는 내부 회귀다.
+독자 경로와 같은 SQL을 사용하며 빈 환경에서 시작해야 한다. 수동 실습을 정리한 뒤 같은 예제 폴더에서 실행한다. 회귀가 끝나면 환경을 정리한다.
+
+```bash
+mkdir -p results
+smoke_dir=$(mktemp -d "$PWD/results/smoke.XXXXXXXX")
+printf '%s\n' "$smoke_dir"
+./run-smoke.sh "$smoke_dir"
+./cleanup.sh
+```

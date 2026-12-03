@@ -54,6 +54,9 @@ Java 17에서 Connector의 Arrow reader가 `java.nio` 버퍼에 접근하도록 
 `first-storage/Dockerfile.flink`으로 만든 동일한 이미지에서 Connector JAR를 복사한다.
 
 ```bash
+mkdir -p results
+run_dir=$(mktemp -d "$PWD/results/run.XXXXXXXX")
+printf '%s\n' "$run_dir"
 docker compose build jobmanager
 docker compose build bucket-inspector
 ./start-cluster.sh
@@ -183,17 +186,13 @@ EXPLAIN에서 source의 읽기 필드·Partition 조건을 확인한 뒤 실제 
 
 ## 결과 저장과 종료
 
-관찰을 저장하려면 호스트의 `test-results` 경로를 사용한다. 아래 경로는 예시다.
+관찰을 저장하려면 이번 실행의 `$run_dir` 경로를 사용한다.
 Docker의 실습 volume에 결과 파일을 저장하지 않는다.
 
 ```bash
-mkdir -p ../../../test-results/restructure/c1-author
-./observe-layout.sh rows \
-  | tee ../../../test-results/restructure/c1-author/layout.log
-./observe-assignment.sh \
-  | tee ../../../test-results/restructure/c1-author/assignment.log
-docker compose logs --no-color \
-  > ../../../test-results/restructure/c1-author/compose.log
+./observe-layout.sh rows > "$run_dir/layout.log"
+./observe-assignment.sh > "$run_dir/assignment.log"
+docker compose logs --no-color > "$run_dir/containers.log"
 ./cleanup.sh
 ```
 
@@ -206,7 +205,10 @@ docker compose logs --no-color \
 이 실습의 volume이 빈 상태인지 확인한다. 완료 후 결과를 확인하고 cleanup한다.
 
 ```bash
-./run-smoke.sh "$PWD/../../../test-results/restructure/c1-author-smoke"
+mkdir -p results
+smoke_dir=$(mktemp -d "$PWD/results/smoke.XXXXXXXX")
+printf '%s\n' "$smoke_dir"
+./run-smoke.sh "$smoke_dir"
 ./cleanup.sh
 ```
 

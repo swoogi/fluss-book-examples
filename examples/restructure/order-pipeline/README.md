@@ -7,7 +7,7 @@ Log에 입력한 주문 이벤트를 Flink SQL이 `orders_latest`로 투영한�
 ## 준비
 
 - Fluss 1.0.0·Flink 2.3.0·Java 17. Docker Compose v2·호스트 Python 3.
-- 경로: `examples/restructure/order-pipeline`. A2의 실행 상태·데이터를 이어 쓰지 않는다.
+- 경로: `examples/restructure/order-pipeline`. 2장의 실행 상태·데이터를 이어 쓰지 않는다.
 - 시험 환경: Linux ARM64 Docker, 4 CPU·약 7.7GiB. 최소 자원·운영 권장값이 아니다.
 - 공개 포트: `127.0.0.1:18086`(Flink UI). 다른 실습과 동시에 실행하지 않는다.
 - 빌드 정의는 `../first-storage/Dockerfile.flink`을 재사용한다. 동일 Flink·커넥터 이미지에
@@ -20,19 +20,22 @@ Log에 입력한 주문 이벤트를 Flink SQL이 `orders_latest`로 투영한�
 
 ```bash
 cd examples/restructure/order-pipeline
+mkdir -p results
+run_dir=$(mktemp -d "$PWD/results/run.XXXXXXXX")
+printf '%s\n' "$run_dir"
 docker compose build jobmanager
 docker compose up -d --no-build
-python3 check.py ready
+python3 check.py ready --evidence "$run_dir"
 ./run-sql.sh sql/01-create.sql
 ./run-sql.sh sql/02-seed.sql
-python3 check.py observe --stage seeded
+python3 check.py observe --stage seeded --evidence "$run_dir"
 ./run-sql.sh sql/03-start-normal.sql
-python3 check.py running --case normal
-python3 check.py observe --stage created
+python3 check.py running --case normal --evidence "$run_dir"
+python3 check.py observe --stage created --evidence "$run_dir"
 ./run-sql.sh sql/04-append-paid.sql
-python3 check.py observe --stage paid
+python3 check.py observe --stage paid --evidence "$run_dir"
 ./run-sql.sh sql/05-append-cancelled.sql
-python3 check.py observe --stage cancelled
+python3 check.py observe --stage cancelled --evidence "$run_dir"
 ```
 
 `seeded`에서는 Log 2행·PK 0행이다. 입력 작업은 끝났지만 처리 작업은 아직 없다.
@@ -60,13 +63,13 @@ python3 check.py observe --stage cancelled
 실습 중 지속 pipeline 하나만 유지한다. 정상 데이터는 삭제하지 않는다.
 
 ```bash
-python3 check.py cancel --case normal
+python3 check.py cancel --case normal --evidence "$run_dir"
 ./run-sql.sh sql/06-start-reverse.sql
-python3 check.py running --case reverse
+python3 check.py running --case reverse --evidence "$run_dir"
 ./run-sql.sh sql/07-reverse-paid.sql
-python3 check.py observe --stage reverse-paid
+python3 check.py observe --stage reverse-paid --evidence "$run_dir"
 ./run-sql.sh sql/08-reverse-created.sql
-python3 check.py observe --stage reverse-created
+python3 check.py observe --stage reverse-created --evidence "$run_dir"
 ```
 
 먼저 e3가 paid/v2/e3로 반영된 것을 확인한다. 그 후 e1을 쓰면 이력은 두 행이고
@@ -103,8 +106,7 @@ process memory=2048m(기본 1728m), framework off-heap=256m(기본 128m)는 로�
 필요한 화면 결과와 로그를 먼저 저장한 뒤 장 전용 자원을 정리한다.
 
 ```bash
-mkdir -p ../../../test-results/tmp
-docker compose logs --no-color > ../../../test-results/tmp/order-pipeline.log
+docker compose logs --no-color > "$run_dir/containers.log"
 ./cleanup.sh
 ```
 
@@ -118,7 +120,10 @@ cleanup은 컨테이너·네트워크·named volume을 삭제하고 호스트 �
 직접 단계별 실습을 마친 환경에 이어서 실행하지 않는다.
 
 ```bash
-./run-smoke.sh "$PWD/../../../test-results/tmp/order-pipeline"
+mkdir -p results
+smoke_dir=$(mktemp -d "$PWD/results/smoke.XXXXXXXX")
+printf '%s\n' "$smoke_dir"
+./run-smoke.sh "$smoke_dir"
 ./cleanup.sh
 ```
 

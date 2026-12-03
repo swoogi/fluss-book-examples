@@ -5,12 +5,12 @@ x-flink-runtime: &flink-runtime
   user: "0:0"
 x-fluss-runtime: &fluss-runtime
   image: apache/fluss:1.0.0
-  pull_policy: never
+  pull_policy: missing
 
 services:
   zookeeper:
     image: zookeeper:3.9.2
-    pull_policy: never
+    pull_policy: missing
 
   coordinator-server:
     <<: *fluss-runtime

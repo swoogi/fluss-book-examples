@@ -64,10 +64,13 @@ Java Paimon 관찰 결과가 역할별 비교 자료다.
 ## 단계별 실행
 
 처음부터 실행할 때 저장소 루트에서 시작한다. 각 SQL 파일은 상태를 변경할 수 있다. `observe-*`
-명령은 조회만 한다. `start-tiering.sh`와 `cancel-tiering.sh`는 Flink 작업 상태를 바꾼다.
+명령은 주문 행과 계층화 작업을 그대로 유지한다. `observe-union.sh`는 읽기용 Flink 배치 작업을 제출한다. `start-tiering.sh`와 `cancel-tiering.sh`는 Flink 작업 상태를 바꾼다.
 
 ```bash
 cd examples/restructure/lakehouse-union
+mkdir -p results
+run_dir=$(mktemp -d "$PWD/results/run.XXXXXXXX")
+printf '%s\n' "$run_dir"
 docker compose build jobmanager
 ./start.sh
 ./wait-for-flink.py --timeout 90
@@ -114,7 +117,7 @@ metadata의 snapshot ID도 취소 직후와 같아야 한다. tiering을 다시 
 ```
 
 재시작한 작업의 새 JOB_ID를 사용한다. 단계별 최대 대기 기준은 Flink 준비 90초, 작업 상태
-180초, Paimon 행 확인 180초, SQL Client 명령 120초, Java 관찰 60초다. 이는 관찰 명령의
+180초, 마지막 조회를 포함한 Paimon 행 확인 180초, SQL Client 명령 120초, Java 관찰 60초다. 이는 관찰 명령의
 시간 제한이며 계층화 지연 또는 운영 SLA를 뜻하지 않는다. tiering 중지/재시작을 수동으로
 수행하는 순서와 실행 중에 독자가 기다리는 시간은 구분한다.
 
@@ -125,7 +128,9 @@ metadata의 snapshot ID도 취소 직후와 같아야 한다. tiering을 다시 
 아래 `cleanup.sh`를 실행한다.
 
 ```bash
-./run-smoke.sh "$PWD/../../../test-results/tmp/lakehouse-union-143"
+mkdir -p results
+smoke_dir=$(mktemp -d "$PWD/results/smoke.XXXXXXXX")
+./run-smoke.sh "$smoke_dir"
 ```
 
 전체 회귀는 초기 snapshot 이후 CANCELED, 중지 중 snapshot 불변, 최신 SQL 행, 재시작 후
@@ -155,8 +160,7 @@ metadata의 snapshot ID도 취소 직후와 같아야 한다. tiering을 다시 
 
 ```bash
 ./cancel-tiering.sh JOB_ID
-mkdir -p ../../../test-results/tmp
-./save-logs.sh "$PWD/../../../test-results/tmp/lakehouse-union-143-containers.log"
+./save-logs.sh "$run_dir/containers.log"
 ./cleanup.sh
 ```
 

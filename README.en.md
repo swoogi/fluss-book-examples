@@ -24,16 +24,19 @@ Start at the archive root. In Chapter 2 you write the same orders to two tables.
 
 ```sh
 cd examples/restructure/first-storage
+mkdir -p results
+run_dir=$(mktemp -d "$PWD/results/run.XXXXXXXX")
+printf '%s\n' "$run_dir"
 docker compose build jobmanager
 docker compose up -d --no-build
-python3 check.py ready
+python3 check.py ready --evidence "$run_dir"
 ./run-sql.sh sql/01-create.sql
-python3 check.py observe --stage empty
+python3 check.py observe --stage empty --evidence "$run_dir"
 ./run-sql.sh sql/02-insert-created.sql
-python3 check.py observe --stage created
+python3 check.py observe --stage created --evidence "$run_dir"
 ```
 
-Both tables should now contain two orders. Follow Chapter 2 from the payment step (`sql/03-insert-paid.sql`). After payment and cancellation, the log holds four events and the primary key table holds two current rows. After deleting the cancelled order, its events remain in the log and only the paid order has a current row.
+The check compares every returned row with the chapter’s expected orders and fails on missing or extra rows. Both tables should now contain two orders. Follow Chapter 2 from the payment step (`sql/03-insert-paid.sql`). After payment and cancellation, the log holds four events and the primary key table holds two current rows. After deleting the cancelled order, its events remain in the log and only the paid order has a current row.
 
 ## Find a chapter
 
@@ -55,14 +58,18 @@ Chapter 1 introduces the storage model. Chapters 2–12 each have their own lab.
 
 In Chapter 10, use `./compose.sh` for Compose commands so the lab loads its monitoring configuration. With the lab running, open Grafana at `http://127.0.0.1:13001`. Sign in as `admin` with the local lab password `local-e1-only`. Open the E1 dashboard, select UTC and use the observation timestamps to set the time range. In the pending log records panel, look for the `orders_latest / bucket 0` series. It rises while tiering is paused and returns to zero after the lake catches up.
 
+To check the Chapter 2 row checker and the Chapters 9 and 10 timeout behavior without starting a cluster, run `python3 -m unittest discover -s tools/quality/tests` at the archive root. These tests use sample SQL and command output.
+
 ## Finish a lab
 
 Save any logs and observations you want to keep before cleanup. For example, from the Chapter 2 lab directory:
 
 ```sh
-docker compose logs --no-color > first-storage.log
+docker compose logs --no-color > "$run_dir/containers.log"
 ./cleanup.sh
 cd ../../..
 ```
+
+Use the cleanup command in the chapter for other labs. For example, Chapter 8 passes its manual result folder to `./cleanup.sh "$evidence"` and starts its optional regression with a separate result folder.
 
 Each chapter's `cleanup.sh` removes its containers, network and lab data volumes. Files you saved on the host remain available. The final `cd` returns you to the archive root for the next chapter.

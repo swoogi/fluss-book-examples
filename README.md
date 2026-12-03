@@ -49,8 +49,11 @@ Java 도구는 컨테이너에서 실행한다. 장별 추가 도구, 필요한 
 | 11 | [TabletServer 재시작 전후 결과 비교](examples/restructure/storage-restart/README.md) |
 | 12 | [반복 부하에서 한 가지 조건 비교](examples/restructure/load-comparison/README.md) |
 
+2장의 행 판정과 9·10장의 대기 시간 제한은 압축을 푼 루트에서 `python3 -m unittest discover -s tools/quality/tests`로 확인할 수 있다. 이 검사는 표본 SQL 출력과 지연 응답을 사용한다.
+
 ## 실습을 마칠 때
 
-결과와 컨테이너 로그를 보관한 뒤 해당 장의 디렉터리에서 `./cleanup.sh`를 실행한다.
+실습마다 새 결과 폴더를 만들고, 결과와 컨테이너 로그를 보관한 뒤 해당 장의 정리 명령을 실행한다.
+8장은 수동 실습 폴더를 `./cleanup.sh "$evidence"`에 전달한다. 이어서 전체 회귀를 실행할 때에는 별도 폴더를 사용한다.
 이 명령은 그 장의 컨테이너·네트워크·데이터 볼륨을 삭제한다. 호스트에 저장한 로그와
 측정 결과는 다시 확인할 수 있다.

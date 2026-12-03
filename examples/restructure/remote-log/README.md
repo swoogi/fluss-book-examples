@@ -69,22 +69,25 @@ Docker ADD를 고정했다. 이는 파일 다운로드 확인이며 제품 실�
 
 ## 단계별 실행
 
-증적 디렉터리는 호스트의 절대 경로를 사용한다. 아래는 저장소 루트의
-`test-results/restructure/d1/manual`을 선택한 예다. 준비 상태 관찰 한도는 150초이며
+이 예제 폴더에서 시작한다. 실행마다 `results` 아래에 새 폴더를 만든다.
+`set -o pipefail`은 `tee`로 로그를 저장할 때 앞 명령이 실패하면 파이프라인도
+실패로 처리한다. 한 줄씩 실행하고 실패한 단계의 로그를 확인한 뒤 진행한다. 준비 상태 관찰 한도는 150초이며
 `start-cluster.sh` 전체의 한도는 180초다. SQL client는 정상 조회 120초, 장애 조회
 35초, tiering 관찰은 120초, 새 reader 등록은 80초다. 이미지 build 시간은 별도다.
 각 한도는 실습 도구가 대기를 끝내는 기준이며 제품 완료 시간 보장이 아니다.
 
 ```bash
-evidence="$(cd ../../.. && pwd)/test-results/restructure/d1/manual"
-mkdir -p "$evidence"
+set -o pipefail
+mkdir -p results
+evidence=$(mktemp -d "$PWD/results/run.XXXXXXXX")
+printf '%s\n' "$evidence"
 docker compose build jobmanager
 ./start-cluster.sh
-./run-sql.sh sql/01-create.sql | tee "$evidence/ddl.log"
-./observe-metadata.sh | tee "$evidence/metadata-empty.log"
-./run-sql.sh sql/02-input.sql | tee "$evidence/input.log"
-./storage-state.sh | tee "$evidence/storage-after-input.log"
-./wait-tiering.sh | tee "$evidence/tiered.log"
+./run-sql.sh sql/01-create.sql 2>&1 | tee "$evidence/ddl.log"
+./observe-metadata.sh 2>&1 | tee "$evidence/metadata-empty.log"
+./run-sql.sh sql/02-input.sql 2>&1 | tee "$evidence/input.log"
+./storage-state.sh 2>&1 | tee "$evidence/storage-after-input.log"
+./wait-tiering.sh 2>&1 | tee "$evidence/tiered.log"
 ```
 
 DDL 뒤 latest offset은 0, 입력 뒤 earliest는 0이고 latest는 종료 경계인 200을
@@ -125,7 +128,7 @@ probe를 반복할 수 없다. 다시 읽으려면 새 증적 경로로 fresh re
 ./restore-storage.sh
 ./fresh-reader.sh "$evidence/recovered"
 ./verify-read.sh "$evidence/recovered"
-./storage-state.sh | tee "$evidence/storage-after-recovery.log"
+./storage-state.sh 2>&1 | tee "$evidence/storage-after-recovery.log"
 ```
 
 장애 probe는 RustFS가 중지됐는지 확인한 뒤 같은 과거 범위를 조회한다. SQL은
@@ -157,9 +160,15 @@ HTTP·연결·S3 오류가 조회 시작 이후 로그에 함께 있어야 예�
 `cleanup.sh`를 직접 실행한다.
 
 ```bash
-./run-smoke.sh "$evidence"
-# 또는 단계별 실습을 끝낸 뒤:
 ./cleanup.sh "$evidence"
+```
+
+정리가 끝나면 같은 예제 폴더에서 회귀용 결과 경로를 새로 만든다.
+
+```bash
+mkdir -p results
+smoke_dir=$(mktemp -d "$PWD/results/smoke.XXXXXXXX")
+./run-smoke.sh "$smoke_dir"
 ```
 
 실제 출력·등록 조건·segment 경계·오류·복구와 종료 로그는 지정한 경로에 저장된다.

@@ -52,17 +52,17 @@ e3다. 이 실습은 삭제 요청을 별도 원본 이벤트로 만들지 않�
 
 ## 1. 빈 환경에서 시작한다
 
-이 디렉터리에서 빌드와 시작을 순서대로 수행한다. 증적 경로는 이전 실행 결과와
-겹치지 않는 새 이름을 사용한다. 아래 이름은 예시이며, 동일 경로의 스냅샷 기준은
-덮어쓰지 않는다.
+이 디렉터리에서 같은 터미널로 실행한다. 실행할 때마다 새 폴더에 스냅샷 기준과 서버 로그를 저장한다.
 
 ```bash
+set -o pipefail
+mkdir -p results
+evidence=$(mktemp -d "$PWD/results/run.XXXXXXXX")
+printf '%s\n' "$evidence"
+export SNAPSHOT_STATE_DIR="$evidence/snapshot-state"
 docker compose build jobmanager
 docker compose build snapshot-inspector
 ./start-cluster.sh
-evidence="$PWD/../../../test-results/restructure/c2-author-01"
-mkdir -p "$evidence"
-export SNAPSHOT_STATE_DIR="$evidence/snapshot-state"
 ```
 
 준비 검사는 최대 180초 동안 Coordinator leader, 명시적 TabletServer ID 0,
@@ -277,12 +277,12 @@ checkpoint는 B2에서 다룬 SQL 작업 상태와 Source 진행 위치를 연�
 
 ## 결과 보관과 종료
 
-앞 단계에서 화면 결과를 호스트의 `test-results` 경로에 저장했다. 파일 목록과
+앞 단계의 관찰 결과는 이번 실행의 `$evidence`에 저장했다. 파일 목록과
 서버 로그가 더 필요하면 cleanup 전에 저장한다.
 
 ```bash
 ./inspect.sh current | tee "$evidence/latest-snapshot.log"
-docker compose logs --no-color > "$evidence/compose.log"
+docker compose logs --no-color > "$evidence/server.log"
 ./cleanup.sh
 ```
 
@@ -299,7 +299,9 @@ docker compose logs --no-color > "$evidence/compose.log"
 명령이 아니다. 종료 전에 결과를 확인하고 cleanup한다.
 
 ```bash
-./run-smoke.sh "$PWD/../../../test-results/restructure/c2-author-smoke-01"
+mkdir -p results
+smoke_dir=$(mktemp -d "$PWD/results/smoke.XXXXXXXX")
+./run-smoke.sh "$smoke_dir"
 ./cleanup.sh
 ```
 

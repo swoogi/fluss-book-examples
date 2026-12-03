@@ -16,12 +16,17 @@ replication factor 1 조건에서 다른 replica의 가용성을 시험하지 �
 - Flink 2.3.0, Java 17, Fluss 1.0.0과 첫 저장 실습의 connector image를 재사용한다. 이 예제는
   Java source build를 요구하지 않는다.
 - connector image가 호스트에 없다면 `../first-storage`에서 `docker compose build jobmanager`를
-  실행해 같은 image tag를 준비한다. 전체 회귀 runner는 image를 빌드하거나 내려받지 않는다.
+  실행해 같은 image tag를 준비한다. `start.sh`는 호스트에 없는 공개 이미지
+  `apache/fluss:1.0.0`과 `zookeeper:3.9.2`를 내려받는다. 처음 기동하려면 네트워크 연결이 필요하다.
 
 저장소 루트에서 실행한다.
 
 ```bash
 cd examples/restructure/storage-restart
+mkdir -p results
+run_dir=$(mktemp -d "$PWD/results/run.XXXXXXXX")
+printf '%s\n' "$run_dir"
+(cd ../first-storage && docker compose build jobmanager)
 ./start.sh
 ./run-sql.sh 01-setup.sql
 ./run-sql.sh 02-write-initial.sql
@@ -47,11 +52,11 @@ version·시간 전체를 기록하고 실제 기대값과 대조한다. DDL·�
 저장한다.
 
 ```bash
-docker compose logs --no-color tablet-server coordinator-server > tablet-server-before-stop.log
+docker compose logs --no-color tablet-server coordinator-server > "$run_dir/tablet-server-before-stop.log"
 ./stop-tablet-server.sh
 docker compose ps
 ./observe-down.sh
-docker compose logs --no-color tablet-server coordinator-server > tablet-server-during-stop.log
+docker compose logs --no-color tablet-server coordinator-server > "$run_dir/tablet-server-during-stop.log"
 ./start-tablet-server.sh
 ```
 
@@ -80,9 +85,10 @@ docker compose ps
 
 ## 정리
 
-호스트의 필요한 SQL 출력과 로그를 저장한 다음 실행한다.
+필요한 SQL 출력과 로그를 이번 실행의 결과 폴더에 저장한 뒤 환경을 정리한다.
 
 ```bash
+docker compose logs --no-color > "$run_dir/storage-restart.log"
 ./cleanup.sh
 ```
 
@@ -98,8 +104,13 @@ TaskManager 등록을 기다리고, DDL·e1/e2 입력·전체 행 확인·Tablet
 통과한다. query가 만든 Flink job이 남으면 runner가 REST `PATCH`로 취소하고 최종 상태를
 기록한다. 이 runner는 실습 상태를 변경하므로 개별 `observe-*` 명령과 구분한다.
 
+회귀를 먼저 실행할 때도 위의 커넥터 이미지를 준비한다. 공개 이미지가 로컬에
+없으면 `docker compose pull coordinator-server zookeeper`로 미리 받는다.
+
 ```bash
-./run-smoke.sh --evidence "$PWD/../../../test-results/tmp/storage-restart"
+mkdir -p results
+smoke_dir=$(mktemp -d "$PWD/results/smoke.XXXXXXXX")
+./run-smoke.sh --evidence "$smoke_dir"
 ```
 
 회귀 결과, job state, container inspect/logs, volume identity와 Docker 자원 요약은 지정한
