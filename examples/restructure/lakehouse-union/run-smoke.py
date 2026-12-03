@@ -19,13 +19,6 @@ COMPOSE = ["docker", "compose", "-f", str(ROOT / "docker-compose.yml")]
 FROZEN = (ROOT / "expected/frozen.rows").read_text().splitlines()
 LATEST = (ROOT / "expected/latest.rows").read_text().splitlines()
 
-parser = argparse.ArgumentParser()
-parser.add_argument("--evidence", required=True, type=Path)
-parser.add_argument("--rest-url", default="http://127.0.0.1:18084")
-args = parser.parse_args()
-args.evidence.mkdir(parents=True, exist_ok=True)
-started = time.monotonic()
-
 
 def save(name, value):
     (args.evidence / name).write_text(json.dumps(value, indent=2) + "\n")
@@ -35,7 +28,7 @@ def command(argv, name, timeout=180):
     result = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
     (args.evidence / (name + ".log")).write_text(result.stdout + result.stderr)
     if result.returncode:
-        raise RuntimeError(f"{name} exited {result.returncode}; see evidence log")
+        raise subprocess.CalledProcessError(result.returncode, argv, result.stdout, result.stderr)
     return result.stdout
 
 
@@ -66,6 +59,11 @@ def lake(label, deadline=None):
     return rows
 
 
+def wait_for_lake(label, expected, timeout=180):
+    return wait_until(label, lambda deadline: lake(label, deadline),
+                      lambda rows: rows == expected, timeout, retry_on=RETRY_ERRORS)
+
+
 def metadata(label):
     output = command(["python3", str(ROOT / "observe_metadata.py")], label, timeout=75)
     value = json.loads(output)
@@ -80,7 +78,7 @@ def wait_job_state(job_id, state, limit):
     )
 
 
-try:
+def run():
     existing = command(COMPOSE + ["ps", "-a", "-q"], "empty-environment")
     if existing.strip():
         raise RuntimeError("Save results, run cleanup.sh, and start from an empty environment")
@@ -100,8 +98,7 @@ try:
         raise RuntimeError("Could not extract Flink tiering job ID from start output")
     first_job_id = matches[-1]
     wait_job_state(first_job_id, "RUNNING", 180)
-    wait_until("initial lake rows", lambda deadline: lake("lake-initial-last", deadline),
-               lambda rows: rows == FROZEN, timeout=180, retry_on=RETRY_ERRORS)
+    wait_for_lake("lake-initial-last", FROZEN)
     initial_union = union("union-initial")
     if initial_union != FROZEN:
         raise RuntimeError("Initial Fluss table rows differ from e1/e2 fixture: " + str(initial_union))
@@ -144,8 +141,7 @@ try:
         raise RuntimeError("Could not extract restarted Flink tiering job ID")
     second_job_id = matches[-1]
     wait_job_state(second_job_id, "RUNNING", 180)
-    final_lake = wait_until("lake catches up to e3/e4", lambda deadline: lake("lake-final-last", deadline),
-                            lambda rows: rows == LATEST, timeout=180, retry_on=RETRY_ERRORS)
+    final_lake = wait_for_lake("lake-final-last", LATEST)
     final_union = union("union-final")
     final_snapshot = metadata("snapshot-final")
     if final_union != LATEST:
@@ -177,10 +173,27 @@ try:
         ],
     })
     print("PASS: frozen Paimon rows, current Union Read, and tiering catch-up")
-except Exception as error:
-    save("failure.json", {"error": str(error)})
-    raise
-finally:
-    logs = subprocess.run(COMPOSE + ["logs", "--no-color"], capture_output=True,
-                         text=True, timeout=60)
-    (args.evidence / "containers.log").write_text(logs.stdout + logs.stderr)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--evidence", required=True, type=Path)
+    parser.add_argument("--rest-url", default="http://127.0.0.1:18084")
+    args = parser.parse_args()
+    args.evidence.mkdir(parents=True, exist_ok=True)
+    if any(args.evidence.iterdir()):
+        parser.error("evidence directory must be empty; choose a new path")
+    try:
+        (args.evidence / "run-started").touch(exist_ok=False)
+    except FileExistsError:
+        parser.error("another run is using this evidence directory")
+    started = time.monotonic()
+    try:
+        run()
+    except Exception as error:
+        save("failure.json", {"error": str(error)})
+        raise
+    finally:
+        logs = subprocess.run(COMPOSE + ["logs", "--no-color"], capture_output=True,
+                             text=True, timeout=60)
+        (args.evidence / "containers.log").write_text(logs.stdout + logs.stderr)

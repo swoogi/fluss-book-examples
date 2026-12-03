@@ -29,16 +29,6 @@ CONNECTION_OR_LEADER = re.compile(
 )
 TERMINAL = {"FINISHED", "FAILED", "CANCELED"}
 
-parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--evidence", required=True, type=Path,
-                    help="new, dedicated host directory for run evidence")
-parser.add_argument("--rest-url", default=os.getenv(
-    "FLINK_REST_URL", "http://127.0.0.1:" + os.getenv("FLINK_UI_PORT", "18086")))
-args = parser.parse_args()
-args.evidence.mkdir(parents=True, exist_ok=True)
-if any(args.evidence.iterdir()):
-    parser.error("evidence directory must be empty; preserve existing results and choose a new path")
-
 
 def save(name, value):
     path = args.evidence / name
@@ -116,31 +106,34 @@ def inspect_tablet(label):
     return snapshot
 
 
-def save_jobs(label, job_ids):
+def save_jobs(label, job_ids, deadline=None):
     details = {}
     for job_id in sorted(job_ids):
         try:
-            details[job_id] = job_detail(job_id)
+            details[job_id] = job_detail(job_id, timeout=min(10, seconds_left(deadline)) if deadline else 10)
         except (OSError, ValueError, urllib.error.URLError):
             details[job_id] = {"unavailable": True}
     save(label, details)
     return details
 
 
-def cancel_lingering_jobs(before_ids, label):
-    deadline = time.monotonic() + 12
+def cancel_lingering_jobs(before_ids, label, deadline=None):
+    def budget(limit):
+        return min(limit, seconds_left(deadline)) if deadline is not None else limit
+
+    discovery_end = time.monotonic() + budget(12)
     after = {}
-    while time.monotonic() < deadline:
+    while time.monotonic() < discovery_end:
         try:
-            after = jobs()
+            after = jobs(timeout=budget(10))
         except (OSError, ValueError, urllib.error.URLError):
             after = {}
         new_ids = set(after) - before_ids
         if new_ids:
             break
-        time.sleep(1)
+        time.sleep(budget(1))
     new_ids = set(after) - before_ids
-    states = save_jobs(label + "-job-states-before-cancel.json", new_ids)
+    states = save_jobs(label + "-job-states-before-cancel.json", new_ids, deadline)
     canceled = {}
     for job_id, detail in states.items():
         state = detail.get("state")
@@ -151,12 +144,12 @@ def cancel_lingering_jobs(before_ids, label):
                  "u=sys.argv[1]; q=urllib.request.Request(u, method='PATCH'); "
                  "print(urllib.request.urlopen(q, timeout=10).read().decode())",
                  args.rest_url + "/jobs/" + job_id + "?mode=cancel"],
-                label + "-cancel-job-" + job_id, timeout=15, expected="caller-checks")
+                label + "-cancel-job-" + job_id, timeout=budget(15), expected="caller-checks")
             canceled[job_id] = {"cancel_request_exit": response.returncode, "response": output}
             final = wait_until("fault query job canceled/terminal",
                                lambda deadline: job_detail(job_id, timeout=min(10, seconds_left(deadline))),
                                lambda value: bool(value and value.get("state") in TERMINAL),
-                               timeout=30, retry_on=(OSError, ValueError, subprocess.SubprocessError))
+                               timeout=budget(30), retry_on=(OSError, ValueError, subprocess.SubprocessError))
             canceled[job_id]["final_state"] = final.get("state")
         else:
             canceled[job_id] = {"final_state": state}
@@ -164,9 +157,40 @@ def cancel_lingering_jobs(before_ids, label):
     return new_ids, canceled
 
 
-started = time.monotonic()
-baseline_identity = None
-try:
+def wait_for_recovery(timeout=180):
+    attempts = []
+
+    def observe(deadline):
+        attempt = {"attempt": len(attempts) + 1}
+        attempts.append(attempt)
+        label = f"recovery-attempt-{attempt['attempt']}"
+        try:
+            before = set(jobs(timeout=min(10, seconds_left(deadline))))
+        except OSError as error:
+            attempt["rest_error"] = str(error)
+            return []
+        limit = max(1, min(60, int(seconds_left(deadline))))
+        try:
+            result, output = sql("observe-current.sql", f"observe-recovered-attempt-{attempt['attempt']}",
+                                 timeout=limit, deadline=deadline)
+        except subprocess.TimeoutExpired as error:
+            attempt["sql_error"] = str(error)
+            rows = []
+        else:
+            rows = order_rows(output) if result.returncode == 0 else []
+            attempt.update(exit_code=result.returncode, rows=rows)
+        if rows != sorted(EXPECTED):
+            cancel_lingering_jobs(before, label, deadline)
+        return rows
+
+    try:
+        return wait_until("recovered e1/e2 rows", observe,
+                          lambda rows: rows == sorted(EXPECTED), timeout)
+    finally:
+        save("recovery-attempts.json", attempts)
+
+
+def run():
     ps, ps_output = call(COMPOSE + ["ps", "-a", "-q"], "preflight-containers")
     vols, vols_output = call(["docker", "volume", "ls", "-q", "--filter",
                               "label=com.docker.compose.project=fluss-book-storage-restart"],
@@ -257,28 +281,8 @@ try:
     if new_identity["state"] != "running":
         raise RuntimeError(f"TabletServer did not return to running state: {new_identity['state']}")
 
-    recovery_outputs = []
-
-    def observe_recovery(deadline):
-        attempt = len(recovery_outputs) + 1
-        before = set(jobs(timeout=min(10, seconds_left(deadline))))
-        limit = max(1, min(60, int(seconds_left(deadline))))
-        try:
-            result, output = sql("observe-current.sql", f"observe-recovered-attempt-{attempt}",
-                                 timeout=limit, deadline=deadline)
-        except subprocess.TimeoutExpired:
-            cancel_lingering_jobs(before, f"recovery-attempt-{attempt}")
-            raise
-        rows = order_rows(output) if result.returncode == 0 else []
-        recovery_outputs.append({"attempt": attempt, "exit_code": result.returncode, "rows": rows})
-        if result.returncode or rows != sorted(EXPECTED):
-            cancel_lingering_jobs(before, f"recovery-attempt-{attempt}")
-        return rows
-
-    recovered = wait_until("recovered e1/e2 rows", observe_recovery,
-                           lambda rows: rows == sorted(EXPECTED), timeout=180)
+    recovered = wait_for_recovery()
     save_text("recovered.rows", "\n".join(recovered) + "\n")
-    save("recovery-attempts.json", recovery_outputs)
 
     final_jobs = jobs()
     save_jobs("final-job-states.json", set(final_jobs))
@@ -309,18 +313,33 @@ try:
         ],
     })
     print("PASS: TabletServer stop/restart request boundary and full-row recovery observed")
-except Exception as error:
-    save("failure.json", {"error": str(error), "elapsed_seconds": round(time.monotonic() - started, 2)})
-    raise
-finally:
-    for name, argv, timeout in (
-        ("containers-final-logs", COMPOSE + ["logs", "--no-color"], 60),
-        ("containers-final-status", COMPOSE + ["ps", "-a", "--format", "json"], 30),
-        ("containers-resource-snapshot", ["docker", "stats", "--no-stream", "--format", "{{json .}}"], 30),
-    ):
-        try:
-            result = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
-                                    check=False)
-            save_text(name + ".log", result.stdout + result.stderr)
-        except (OSError, subprocess.SubprocessError) as error:
-            save_text(name + ".error.txt", str(error) + "\n")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--evidence", required=True, type=Path,
+                        help="new, dedicated host directory for run evidence")
+    parser.add_argument("--rest-url", default=os.getenv(
+        "FLINK_REST_URL", "http://127.0.0.1:" + os.getenv("FLINK_UI_PORT", "18086")))
+    args = parser.parse_args()
+    args.evidence.mkdir(parents=True, exist_ok=True)
+    if any(args.evidence.iterdir()):
+        parser.error("evidence directory must be empty; preserve existing results and choose a new path")
+    started = time.monotonic()
+    try:
+        run()
+    except Exception as error:
+        save("failure.json", {"error": str(error), "elapsed_seconds": round(time.monotonic() - started, 2)})
+        raise
+    finally:
+        for name, argv, timeout in (
+            ("containers-final-logs", COMPOSE + ["logs", "--no-color"], 60),
+            ("containers-final-status", COMPOSE + ["ps", "-a", "--format", "json"], 30),
+            ("containers-resource-snapshot", ["docker", "stats", "--no-stream", "--format", "{{json .}}"], 30),
+        ):
+            try:
+                result = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
+                                        check=False)
+                save_text(name + ".log", result.stdout + result.stderr)
+            except (OSError, subprocess.SubprocessError) as error:
+                save_text(name + ".error.txt", str(error) + "\n")

@@ -15,12 +15,13 @@ def wait_until(name, read, matches, timeout, retry_on=()):
     while time.monotonic() < deadline:
         try:
             last = read(deadline)
-        except retry_on:
-            last = None
+        except retry_on as error:
+            last = f"{type(error).__name__}: {error}"
+        else:
+            if time.monotonic() < deadline and matches(last):
+                return last
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             break
-        if matches(last):
-            return last
         time.sleep(min(2, remaining))
     raise RuntimeError(f"Timed out after {timeout}s waiting for {name}; last={last}")
