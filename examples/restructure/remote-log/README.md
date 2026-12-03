@@ -110,6 +110,7 @@ TaskManager에는 임시 파일 volume이 없다. 도구는 새 컨테이너의 
 `/tmp/fluss`에 파일이 없는 상태를 `reader-generation.json`에 기록한다.
 Fluss 저장 상태와 RustFS 데이터는 이 단계에서 유지한다. 같은 reader 세대로
 probe를 반복할 수 없다. 다시 읽으려면 새 증적 경로로 fresh reader를 준비한다.
+이미 기록이 있는 경로를 지정하면 TaskManager를 재생성하기 전에 중단한다.
 
 검증 도구는 `sql/observe.sql`의 batch `$changelog` 쿼리를 실행한다. earliest부터
 시작해 실행 시점의 latest offset을 종료 경계로 삼는다. 실제 offset 0..199가 한 번씩
@@ -127,7 +128,7 @@ probe를 반복할 수 없다. 다시 읽으려면 새 증적 경로로 fresh re
 ./expect-remote-unavailable.sh "$evidence/unavailable"
 ./restore-storage.sh
 ./fresh-reader.sh "$evidence/recovered"
-./verify-read.sh "$evidence/recovered"
+./verify-read.sh "$evidence/recovered" "$evidence/healthy"
 ./storage-state.sh 2>&1 | tee "$evidence/storage-after-recovery.log"
 ```
 
@@ -137,7 +138,10 @@ HTTP·연결·S3 오류가 조회 시작 이후 로그에 함께 있어야 예�
 다운로더가 재시도해 SQL 자체는 관찰 한도에 도달할 수 있다. 한도 초과 자체나 행 수
 불일치, SQL 구문 오류·의존성 오류는 성공 조건이 아니다. 장애 probe는 저장소를
 자동 복구하지 않는다. 복구 명령은 최대 60초 동안 RustFS health check를 기다린다.
-그 뒤 새 TaskManager로 같은 200행·offset·payload를 다시 대조한다.
+복구 조회의 두 번째 인수는 정상 조회 디렉터리다. 도구는 그 안의
+`result.json`을 열어 200개 offset 각각에서 seq와 payload 해시를 대조한다.
+두 이벤트의 위치가 바뀌면 그 offset을 출력하고 실패한다. 정상 읽기 기록이
+없으면 복구 결과를 확정할 수 없다.
 
 이번 정상 조회 증적에서 원격 로그 객체는 시작 offset 0, 20, 40, 60, 80, 100,
 120, 140, 160의 아홉 개였고 로컬에는 시작 offset 180의 활성 세그먼트 한 개가

@@ -3,12 +3,15 @@
 import argparse
 import json
 from pathlib import Path
-import re
 import subprocess
+import sys
 import time
 import urllib.request
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT.parents[1] / 'common'))
+from flink_tableau import result_tables
+
 COMPOSE = ['docker', 'compose', '-f', str(ROOT / 'docker-compose.yml')]
 CONTRACT = ROOT.parent / 'order-contract/fixtures.json'
 STAGES = ['empty', 'created', 'paid', 'cancelled', 'deleted']
@@ -75,30 +78,15 @@ def expected(stage):
 
 
 def observed(output):
-    history, current, point, counts = [], [], [], []
-    active = None
-    pk_tables = 0
-    for line in output.splitlines():
-        if re.match(r'^\d+ rows? in set\b', line):
-            active = None
-        if not line.startswith('|'):
-            continue
-        cells = [x.strip() for x in line.strip('|').split('|')]
-        if active == 'history':
-            history.append(cells)
-        elif active == 'current':
-            current.append(cells)
-        elif active == 'point':
-            point.append(cells)
-        elif active == 'count':
-            counts.append(cells)
-        elif cells == ['event_id', 'order_id', 'order_status']:
-            active = 'history'
-        elif cells == ['order_id', 'order_status', 'last_event_id']:
-            pk_tables += 1
-            active = 'current' if pk_tables == 1 else 'point'
-        elif cells == ['check_name', 'observed_value']:
-            active = 'count'
+    current_columns = ['order_id', 'order_status', 'last_event_id']
+    tables = result_tables(output, {
+        'history': ['event_id', 'order_id', 'order_status'],
+        'current': current_columns,
+        'point': current_columns,
+        'count': ['check_name', 'observed_value'],
+    })
+    history, current = tables['history'], tables['current']
+    point, counts = tables['point'], tables['count']
     if len(counts) != 1 or len(counts[0]) != 2 or counts[0][0] != 'point_count':
         raise RuntimeError('Point count output missing/ambiguous')
     if sorted(point) != sorted(row for row in current if row[0] == 'ord-00000002'):

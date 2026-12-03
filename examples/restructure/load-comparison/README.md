@@ -76,13 +76,16 @@ acks `all`도 두 조건에 동일하게 명시한다. RF 1 실험이므로 이 
 
 ## 전체 비교를 준비하고 실행한다
 
-예제 디렉터리에서 실행한다. 첫 저장 이미지가 없으면 먼저
-`../first-storage`의 이미지를 준비한다. E3 측정 이미지가 없으면 아래 첫 명령으로
-빌드한다. 이미지가 준비되기 전에는 부하를 시작하지 않는다.
+내려받은 예제의 루트에서 시작한다. 먼저 커넥터가 든 첫 저장 이미지와 측정 이미지를
+빌드한다. 같은 터미널에서 비교마다 홈 아래에 새 결과 폴더를 만들고 출력된 경로를 기록한다.
 
 ```bash
+cd examples/restructure/load-comparison
+docker compose -f ../first-storage/docker-compose.yml build jobmanager
 ./compose.sh build benchmark-client
-./run-comparison.sh --skip-build --evidence /absolute/evidence/e3-new
+evidence=$(mktemp -d "$HOME/fluss-load.XXXXXXXX")
+echo "$evidence"
+./run-comparison.sh --skip-build --evidence "$evidence"
 ```
 
 `run-comparison.sh`는 빈 전용 Compose 환경을 확인하고 서버·테이블·데이터를 만든다.
@@ -99,9 +102,9 @@ acks `all`도 두 조건에 동일하게 명시한다. RF 1 실험이므로 이 
 payload 전체 내용을 대조한다. Table 생성·append·flush를 수행하지 않는다.
 
 ```bash
-./verify-run.sh a01 1 /absolute/evidence/e3-a01-observation
-./observe-environment.sh --output /absolute/evidence/e3-env-observation.json
-./compare-results.sh /absolute/evidence/e3-new
+./verify-run.sh a01 1 "$evidence/observe-a01"
+./observe-environment.sh --output "$evidence/environment-observation.json"
+./compare-results.sh "$evidence"
 ```
 
 `verify-run.sh`는 Java scanner를 실행할 임시 client container만 만든다. 결과가
@@ -165,10 +168,11 @@ Lookup Join, Lakehouse freshness, 여러 client, 복제 또는 원격 저장소�
 성능으로 확대하지 않는다.
 
 측정 결과·원시 표본·configuration·container 로그를 저장한 뒤 전용 자원을 삭제한다.
-호스트 evidence는 그대로 남는다. 다시 실행할 때는 빈 환경에서 시작한다.
+호스트에 저장한 파일은 정리 후에도 남는다. 같은 예제 폴더에서 다시 측정하려면 아래
+정리가 끝난 뒤 첫 실행 블록의 `evidence=$(mktemp …)` 줄부터 반복한다.
 
 ```bash
-./save-logs.sh /absolute/evidence/e3-new/containers-before-cleanup.log
+./save-logs.sh "$evidence/containers-before-cleanup.log"
 ./cleanup.sh
 ./compose.sh ps -a
 ```

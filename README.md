@@ -49,7 +49,7 @@ Java 도구는 컨테이너에서 실행한다. 장별 추가 도구, 필요한 
 | 11 | [TabletServer 재시작 전후 결과 비교](examples/restructure/storage-restart/README.md) |
 | 12 | [반복 부하에서 한 가지 조건 비교](examples/restructure/load-comparison/README.md) |
 
-2장의 행 판정과 9·10장의 대기 시간 제한은 압축을 푼 루트에서 `python3 -m unittest discover -s tools/quality/tests`로 확인할 수 있다. 이 검사는 표본 SQL 출력과 지연 응답을 사용한다.
+압축을 푼 루트에서 `python3 -m unittest discover -s tools/quality/tests`를 실행하면 SQL 결과에 예상 밖 행이 섞이거나, 복구된 이벤트의 위치가 바뀌거나, 응답 기한을 넘겼을 때 판정기가 실패하는지 확인할 수 있다. 실제 서버를 사용하는 실습은 각 장의 명령을 따른다.
 
 ## 실습을 마칠 때
 

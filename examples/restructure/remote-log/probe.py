@@ -17,9 +17,14 @@ REST = 'http://127.0.0.1:' + os.environ.get('FLINK_UI_PORT', '18094')
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('mode', choices=['ready', 'reader-ready', 'read', 'failure'])
 p.add_argument('--evidence', type=Path)
+p.add_argument('--baseline', type=Path, help='healthy read directory for the recovery comparison')
 a = p.parse_args()
+if a.baseline and (a.mode != 'read' or not a.baseline.is_absolute()):
+    p.error('--baseline requires read mode and an absolute healthy read directory')
 if a.mode != 'ready' and (not a.evidence or not a.evidence.is_absolute()):
     p.error('this mode requires an absolute --evidence directory')
+if a.baseline and a.baseline.resolve() == a.evidence.resolve():
+    p.error('healthy and recovered evidence directories must differ')
 if a.evidence:
     a.evidence.mkdir(parents=True, exist_ok=True)
 
@@ -160,17 +165,23 @@ def query(failure=False):
     if result.returncode:
         raise RuntimeError('SQL read failed; see ' + str(a.evidence / 'sql-read.log'))
     rows = []
+    saw_header = False
     for line in output.splitlines():
         if not line.startswith('|'):
             continue
         cells = [cell.strip() for cell in line.strip().strip('|').split('|')]
-        if len(cells) == 3 and re.fullmatch(r'[0-9]+', cells[0]):
-            offset, seq = int(cells[0]), int(cells[1])
-            if cells[2] != expected_payload(seq):
-                raise RuntimeError(f'full payload differs at offset={offset} seq={seq}; '
-                                   f'observed chars={len(cells[2])}')
-            rows.append({'offset': offset, 'seq': seq, 'payload_bytes': len(cells[2]),
-                         'payload_sha256': hashlib.sha256(cells[2].encode()).hexdigest()})
+        if cells == ['_log_offset', 'seq', 'payload'] and not saw_header:
+            saw_header = True
+            continue
+        if (not saw_header or len(cells) != 3
+                or not all(re.fullmatch(r'[0-9]+', value) for value in cells[:2])):
+            raise RuntimeError('unexpected row in the SQL offset/seq/payload result')
+        offset, seq = int(cells[0]), int(cells[1])
+        if cells[2] != expected_payload(seq):
+            raise RuntimeError(f'full payload differs at offset={offset} seq={seq}; '
+                               f'observed chars={len(cells[2])}')
+        rows.append({'offset': offset, 'seq': seq, 'payload_bytes': len(cells[2]),
+                     'payload_sha256': hashlib.sha256(cells[2].encode()).hexdigest()})
     if [r['offset'] for r in rows] != list(range(200)):
         raise RuntimeError('actual SQL offsets must cover [0,200) exactly once in order')
     if sorted(r['seq'] for r in rows) != list(range(200)):
@@ -186,7 +197,23 @@ def query(failure=False):
                'reader_container': current['container_id'],
                'remote_download_diagnostics': downloads, 'row_checks': rows,
                'author_review': 'pending'}
+    if a.baseline:
+        baseline = json.loads((a.baseline / 'result.json').read_text())
+        if baseline.get('result') != 'full-payload-and-offsets-match':
+            raise RuntimeError('baseline must be a successful healthy read')
+        reader = baseline.get('reader_container')
+        if not reader or reader == current['container_id']:
+            raise RuntimeError('recovery requires a different reader from the healthy read')
+        healthy_rows = baseline.get('row_checks')
+        if not isinstance(healthy_rows, list) or len(healthy_rows) != len(rows):
+            raise RuntimeError('healthy baseline must contain all 200 row checks')
+        for healthy, recovered in zip(healthy_rows, rows):
+            if healthy != recovered:
+                raise RuntimeError(f"healthy and recovered rows differ at offset={recovered['offset']}")
+        summary.update(result='recovery-matches-healthy', baseline_reader_container=reader)
     save('result.json', summary)
+    if a.baseline:
+        print('recovery_matches_healthy=200 offsets_with_same_seq_and_payload')
     print('PASS rows=200 actual_offsets=[0,200) sequences=[0,200) full_payload_bytes=4096')
     for row in rows[:2] + rows[-2:]:
         print('ROW ' + json.dumps(row))

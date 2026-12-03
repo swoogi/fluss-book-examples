@@ -76,6 +76,9 @@ def compare(evidence):
     status = load(evidence / 'run-statuses.json')
     require([item['run_id'] for item in status] == [item[0] for item in ORDER],
             'actual run order or count differs')
+    for entry, (run_id, cap) in zip(status, ORDER):
+        require(entry.get('status') == 'executed' and entry.get('max_app_in_flight') == cap,
+                'run status or condition differs: ' + run_id)
     runs = []
     raw_histograms = {}
     for run_id, cap in ORDER:

@@ -58,7 +58,7 @@ Chapter 1 introduces the storage model. Chapters 2–12 each have their own lab.
 
 In Chapter 10, use `./compose.sh` for Compose commands so the lab loads its monitoring configuration. With the lab running, open Grafana at `http://127.0.0.1:13001`. Sign in as `admin` with the local lab password `local-e1-only`. Open the E1 dashboard, select UTC and use the observation timestamps to set the time range. In the pending log records panel, look for the `orders_latest / bucket 0` series. It rises while tiering is paused and returns to zero after the lake catches up.
 
-To check the Chapter 2 row checker and the Chapters 9 and 10 timeout behavior without starting a cluster, run `python3 -m unittest discover -s tools/quality/tests` at the archive root. These tests use sample SQL and command output.
+From the archive root, run `python3 -m unittest discover -s tools/quality/tests` to check how the lab commands handle unexpected SQL rows, reordered recovered events, and late responses. For a run against real services, follow the commands in the chapter.
 
 ## Finish a lab
 

@@ -45,7 +45,8 @@ python3 check.py observe --stage deleted --evidence "$run_dir"
 `01-create.sql` 실행으로 확인한다. `observe`는 `sql/observe.sql`의 배치 조회만 수행하고
 입력·삭제를 실행하지 않는다. SQL·실제 행·판정이 화면에 이어서 표시된다.
 검사기는 예상하지 않은 이벤트 ID나 주문 키가 있는 행까지 포함해 전체 결과를 대조한다.
-판정 없이 직접 조회하려면 `./run-sql.sh sql/observe.sql`을 사용한다.
+빈 환경에서는 이력·현재 상태·특정 키 조회가 각각 `Empty set`을 반환하고 `point_count`는 0이어야 한다.
+조회 결과가 누락되면 검사가 실패한다. 판정 없이 직접 조회하려면 `./run-sql.sh sql/observe.sql`을 사용한다.
 
 | 관찰 지점 | Log 행 | PK 현재 행 | ord-00000002 현재 값 |
 |---|---:|---|---|

@@ -13,14 +13,15 @@ if args.timeout < 1:
     parser.error("--timeout must be positive")
 deadline = time.monotonic() + args.timeout
 last = None
-while time.monotonic() < deadline:
+while (remaining := deadline - time.monotonic()) > 0:
     try:
-        with urllib.request.urlopen(args.rest_url + "/overview", timeout=10) as response:
+        with urllib.request.urlopen(args.rest_url + "/overview", timeout=min(5, remaining)) as response:
             last = json.load(response)
     except (OSError, ValueError):
         last = None
-    if last and last.get("taskmanagers", 0) > 0:
+    count = last.get("taskmanagers") if isinstance(last, dict) else None
+    if type(count) is int and count >= 1 and time.monotonic() < deadline:
         print(json.dumps(last, indent=2))
         raise SystemExit(0)
-    time.sleep(2)
+    time.sleep(min(2, max(0, deadline - time.monotonic())))
 raise SystemExit(f"Timed out after {args.timeout}s waiting for a TaskManager; last={last}")

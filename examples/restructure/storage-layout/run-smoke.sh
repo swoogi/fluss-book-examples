@@ -20,6 +20,5 @@ docker compose -f "$compose_file" build bucket-inspector \
 "$example_dir/run-sql.sh" sql/observe-full-rows.sql | tee "$evidence/full-rows.log"
 "$example_dir/run-sql.sh" sql/observe-projection.sql | tee "$evidence/projection.log"
 rg -q 'layout=observed rows=16' "$evidence/layout.log"
-rg -q '16 rows in set' "$evidence/full-rows.log"
-rg -q '8 rows in set' "$evidence/projection.log"
+python3 "$example_dir/check-projection.py" "$evidence"
 echo 'smoke=passed layout_rows=16 projected_rows=8'

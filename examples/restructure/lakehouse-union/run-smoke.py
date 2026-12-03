@@ -4,11 +4,15 @@ import argparse
 import json
 import re
 import subprocess
+import sys
 import time
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT.parents[1] / 'common'))
+from order_rows import order_rows
+
 COMPOSE = ["docker", "compose", "-f", str(ROOT / "docker-compose.yml")]
 FROZEN = (ROOT / "expected/frozen.rows").read_text().splitlines()
 LATEST = (ROOT / "expected/latest.rows").read_text().splitlines()
@@ -56,28 +60,9 @@ def sql(name, label):
     return command([str(ROOT / "run-sql.sh"), name], label, timeout=150)
 
 
-def table_rows(output):
-    row_pattern = re.compile(
-        r"\|\s*(ord-\d+)\s*\|\s*(cus-\d+)\s*\|\s*(\w+)\s*\|"
-        r"\s*(\d+\.\d{2})\s*\|\s*(e\d+)\s*\|\s*(\d+)\s*\|"
-        r"\s*(2026-\d\d-\d\d[ T]\d\d:\d\d:\d\d(?:\.\d+)?Z?)\s*\|"
-    )
-    rows = ["|".join(match.groups()) for match in row_pattern.finditer(output)]
-    normalized = []
-    for row in rows:
-        fields = row.split("|")
-        timestamp = fields[-1].replace(" ", "T")
-        if not timestamp.endswith("Z"):
-            timestamp += "Z"
-        fields[-1] = re.sub(r"\.000Z$", "Z", timestamp)
-        normalized.append("|".join(fields))
-    rows = normalized
-    return sorted(rows)
-
-
 def union(label):
     output = sql("03-observe-union.sql", label)
-    rows = table_rows(output)
+    rows = order_rows(output)
     if len(rows) != 2:
         raise RuntimeError(f"Expected 2 full SQL rows for {label}; parsed {rows}")
     (args.evidence / (label + ".rows")).write_text("\n".join(rows) + "\n")
@@ -86,7 +71,7 @@ def union(label):
 
 def lake(label):
     output = command([str(ROOT / "observe-lake.sh")], label, timeout=75)
-    rows = sorted(line.strip() for line in output.splitlines() if line.startswith("ord-"))
+    rows = sorted(output.splitlines())
     (args.evidence / (label + ".rows")).write_text("\n".join(rows) + "\n")
     return rows
 

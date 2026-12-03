@@ -6,11 +6,15 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import threading
 import time
 from observe_metrics import capture, get, prometheus_url, ranges, rest_url, utc
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT.parents[1] / 'common'))
+from order_rows import order_rows
+
 BASE = Path(os.environ['E1_BASE_DIR'])
 FROZEN = (BASE / 'expected/frozen.rows').read_text().splitlines()
 LATEST = (BASE / 'expected/latest.rows').read_text().splitlines()
@@ -80,26 +84,9 @@ def sql(filename, label):
     return command('run-sql.sh', label, filename, timeout=150)
 
 
-def rows(output):
-    # Same seven-column result contract as D2; SQL and fixtures stay in D2.
-    pattern = re.compile(
-        r'\|\s*(ord-\d+)\s*\|\s*(cus-\d+)\s*\|\s*(\w+)\s*\|'
-        r'\s*(\d+\.\d{2})\s*\|\s*(e\d+)\s*\|\s*(\d+)\s*\|'
-        r'\s*(2026-\d\d-\d\d[ T]\d\d:\d\d:\d\d(?:\.\d+)?Z?)\s*\|')
-    result = []
-    for match in pattern.finditer(output):
-        values = list(match.groups())
-        timestamp = values[-1].replace(' ', 'T')
-        if not timestamp.endswith('Z'):
-            timestamp += 'Z'
-        values[-1] = re.sub(r'\.000Z$', 'Z', timestamp)
-        result.append('|'.join(values))
-    return sorted(result)
-
-
 def lake(label):
     output = command('observe-lake.sh', label, timeout=75)
-    result = sorted(line.strip() for line in output.splitlines() if line.startswith('ord-'))
+    result = sorted(output.splitlines())
     (args.evidence / (label + '.rows')).write_text('\n'.join(result) + '\n')
     return result
 
@@ -109,7 +96,7 @@ def observe(label, expected_lake, expected_union, job_id, expected_state):
     state = get(rest_url() + '/jobs/' + job_id)
     if state.get('state') != expected_state:
         raise RuntimeError(f'{label}: unexpected job state {state.get("state")}')
-    union = rows(command('observe-union.sh', 'union-' + label, timeout=150))
+    union = order_rows(command('observe-union.sh', 'union-' + label, timeout=150))
     lake_rows = lake('lake-' + label)
     metadata = json.loads(command('observe-metadata.sh', 'snapshot-' + label, timeout=75))
     if union != expected_union or lake_rows != expected_lake:

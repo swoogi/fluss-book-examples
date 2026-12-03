@@ -46,7 +46,9 @@ python3 check.py observe --stage seeded --evidence "$evidence"
 `seeded`는 이력 e1·e2의 7열 payload와 실측 offset을 읽고, 현재·집계 테이블이 비었는지
 확인한다. 서로 다른 주문의 배치 입력은 e2가 e1보다 먼저 저장될 수도 있다.
 전역 이벤트 ID 순서를 요구하지 않고 같은 주문의 e1→e3, e2→e4 위치 관계를 비교한다.
-각 관찰은 최대 120초 안에 전체 행이 기대값과 같아야 한다.
+각 관찰은 최대 120초 안에 이력·현재·집계 조회의 전체 행이 기대값과 같아야 한다.
+seeded 단계의 현재·집계 조회는 각각 `Empty set`을 반환한다. 세 조회 중 결과 하나가
+누락되거나 예상 밖 ID의 행이 추가되어 있으면 실패한다.
 
 ```bash
 ./run-sql.sh sql/03-start.sql

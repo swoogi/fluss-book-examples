@@ -51,3 +51,21 @@ class FirstStorageObservationTests(unittest.TestCase):
                     self.assertEqual(result.returncode == 0, section == 'baseline',
                                      result.stdout + result.stderr)
                     self.assertEqual('PASS created:' in result.stdout, section == 'baseline')
+
+    def test_empty_stage_requires_three_empty_results_and_the_point_count(self):
+        count = '| check_name | observed_value |\n| point_count | 0 |\n1 row in set\n'
+        empty_result = 'Flink SQL> Empty set (2.42 seconds)\n'
+        with tempfile.TemporaryDirectory() as directory:
+            docker = Path(directory, 'docker')
+            docker.write_text('#!/bin/sh\nprintf "%s" "$SQL_RESULT"\n')
+            docker.chmod(0o755)
+            for empty_results in (3, 2, 0, 4):
+                with self.subTest(empty_results=empty_results):
+                    result = subprocess.run(
+                        [sys.executable, 'check.py', 'observe', '--stage', 'empty'],
+                        cwd=LAB, capture_output=True, text=True,
+                        env={**os.environ, 'PATH': directory + os.pathsep + os.environ['PATH'],
+                             'SQL_RESULT': empty_result * empty_results + count})
+                    self.assertEqual(result.returncode == 0, empty_results == 3,
+                                     result.stdout + result.stderr)
+                    self.assertEqual('PASS empty:' in result.stdout, empty_results == 3)

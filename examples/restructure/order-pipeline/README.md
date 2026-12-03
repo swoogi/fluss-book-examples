@@ -49,7 +49,9 @@ python3 check.py observe --stage cancelled --evidence "$run_dir"
 | paid | 3 | 2 | paid/v2/e3 | created/v1/e2 |
 | cancelled | 4 | 2 | paid/v2/e3 | cancelled/v2/e4 |
 
-관찰은 ID·고객·상태·금액·version·시각의 전체 행을 비교한다. 마지막 시각은 반영한
+관찰은 ID·고객·상태·금액·version·시각을 포함해 두 조회의 모든 행을 비교한다.
+예상 밖 ID의 추가 행도 검사하며, seeded 단계의 PK 조회는 `Empty set`을 반환해야 한다.
+조회 결과가 누락되면 실패한다. 마지막 시각은 반영한
 이벤트의 발생 시각이며 MAX(event_time)이나 처리 시각이 아니다. 전체 이력의 금액은
 66000.00, 현재 상태는 33000.00이다. 반복된 약정 금액 합계이며 매출로 해석하지 않는다.
 

@@ -6,12 +6,16 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT.parents[1] / 'common'))
+from order_rows import order_rows
+
 COMPOSE = ["docker", "compose", "-f", str(ROOT / "docker-compose.yml")]
 TABLET_VOLUME = "fluss-book-storage-restart_tablet-data"
 FLINK_IMAGE = "apache-fluss-book/flink:2.3.0-fluss-1.0.0-first-storage-java17"
@@ -22,17 +26,13 @@ CONNECTION_OR_LEADER = re.compile(
     r"(unavailable|not available|not leader).{0,40}leader",
     re.IGNORECASE,
 )
-ROW = re.compile(
-    r"\|\s*(ord-\d+)\s*\|\s*(cus-\d+)\s*\|\s*(\w+)\s*\|"
-    r"\s*(\d+\.\d{2})\s*\|\s*(e\d+)\s*\|\s*(\d+)\s*\|"
-    r"\s*(2026-\d\d-\d\d[ T]\d\d:\d\d:\d\d(?:\.\d+)?Z?)\s*\|"
-)
 TERMINAL = {"FINISHED", "FAILED", "CANCELED"}
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--evidence", required=True, type=Path,
                     help="new, dedicated host directory for run evidence")
-parser.add_argument("--rest-url", default="http://127.0.0.1:18086")
+parser.add_argument("--rest-url", default=os.getenv(
+    "FLINK_REST_URL", "http://127.0.0.1:" + os.getenv("FLINK_UI_PORT", "18086")))
 args = parser.parse_args()
 args.evidence.mkdir(parents=True, exist_ok=True)
 if any(args.evidence.iterdir()):
@@ -97,18 +97,6 @@ def sql(name, label, timeout=90):
     result, output = call([str(ROOT / "run-sql.sh"), name], label,
                           timeout=timeout + 12, env=env, expected="caller-checks")
     return result, output
-
-
-def rows(output):
-    result = []
-    for match in ROW.finditer(output):
-        fields = list(match.groups())
-        timestamp = fields[-1].replace(" ", "T")
-        if not timestamp.endswith("Z"):
-            timestamp += "Z"
-        fields[-1] = re.sub(r"\.000Z$", "Z", timestamp)
-        result.append("|".join(fields))
-    return sorted(result)
 
 
 def inspect_tablet(label):
@@ -215,10 +203,9 @@ try:
     except ValueError:
         save_text("docker-host-resources-unparsed.txt", host_output)
 
-    call(COMPOSE + ["up", "-d", "--no-build"], "compose-up", timeout=120)
-    overview = wait_until("Flink TaskManager", lambda: rest("/overview"),
-                          lambda value: bool(value and value.get("taskmanagers", 0) > 0),
-                          timeout=90)
+    ready, _ = call([str(ROOT / "start.sh"), "--rest-url", args.rest_url],
+                    "compose-up", timeout=215)
+    overview = json.loads(ready.stdout)
     save("flink-overview.json", overview)
 
     result, output = sql("01-setup.sql", "setup-ddl")
@@ -229,7 +216,7 @@ try:
         raise RuntimeError("Initial synchronous e1/e2 write failed; see write-initial-e1-e2.log")
     before_jobs = set(jobs())
     result, output = sql("observe-current.sql", "observe-baseline")
-    baseline = rows(output)
+    baseline = order_rows(output) if result.returncode == 0 else []
     save_text("baseline.rows", "\n".join(baseline) + ("\n" if baseline else ""))
     if result.returncode or baseline != sorted(EXPECTED):
         raise RuntimeError(f"Baseline SQL differs from fixed e1/e2 fixture: {baseline}")
@@ -293,7 +280,7 @@ try:
         before_attempt_jobs = set(jobs())
         result, output = sql("observe-current.sql", f"observe-recovered-attempt-{recovery_attempt}",
                              timeout=sql_timeout)
-        recovered = rows(output)
+        recovered = order_rows(output) if result.returncode == 0 else []
         recovery_outputs.append({"attempt": recovery_attempt, "exit_code": result.returncode,
                                  "rows": recovered})
         if result.returncode == 0 and recovered == sorted(EXPECTED):

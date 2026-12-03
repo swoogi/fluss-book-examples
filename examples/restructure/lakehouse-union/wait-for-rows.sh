@@ -12,9 +12,9 @@ last_output=
 while (( (remaining = deadline - SECONDS) > 0 )); do
   # Bound the remote Java process as well as the host-side Docker client.
   if (( remaining > 60 )); then remaining=60; fi
-  if last_output=$("$example_dir/observe-lake.sh" "$remaining" 2>&1) &&
+  if last_output=$("$example_dir/observe-lake.sh" "$remaining") &&
      (( SECONDS < deadline )) && \
-     diff -u "$example_dir/$expected" <(printf '%s\n' "$last_output" | awk '/^ord-/'); then
+     diff -u "$example_dir/$expected" <(printf '%s\n' "$last_output"); then
     printf '%s\n' "$last_output"
     printf 'Lake rows matched %s.\n' "$expected"
     exit 0

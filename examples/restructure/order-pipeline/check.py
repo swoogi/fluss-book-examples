@@ -6,10 +6,14 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import time
 import urllib.request
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT.parents[1] / 'common'))
+from flink_tableau import result_tables
+
 COMPOSE = ['docker', 'compose', '-f', str(ROOT / 'docker-compose.yml')]
 FIXTURE = ROOT.parent / 'order-contract/fixtures.json'
 STAGES = ['seeded', 'created', 'paid', 'cancelled', 'reverse-paid', 'reverse-created']
@@ -118,26 +122,20 @@ def expected(stage):
     return {'history': sorted(history), 'current': [] if stage == 'seeded' else sorted(current.values())}
 
 
+HEADERS = {
+    'history': ['event_id', 'order_id', 'customer_id', 'order_version',
+                'event_time', 'order_status', 'amount', '_log_offset'],
+    'current': ['order_id', 'customer_id', 'order_status', 'amount',
+                'last_event_id', 'order_version', 'last_event_time'],
+}
+
+
 def parse(output):
-    history, current, offsets = [], [], []
-    active = None
-    for line in output.splitlines():
-        if not line.startswith('|'):
-            continue
-        cells = [x.strip() for x in line.strip('|').split('|')]
-        if cells[0] == 'event_id':
-            active = 'history'
-        elif cells[0] == 'order_id':
-            active = 'current'
-        elif active == 'history' and cells[0].startswith('e'):
-            if len(cells) != 8:
-                raise RuntimeError('History columns truncated or missing')
-            history.append(cells[:7]); offsets.append([cells[0],int(cells[7])])
-        elif active == 'current' and cells[0].startswith('ord-'):
-            if len(cells) != 7:
-                raise RuntimeError('Current columns truncated or missing')
-            current.append(cells)
-    return {'history': sorted(history), 'current': sorted(current), 'log_positions': offsets}
+    tables = result_tables(output, HEADERS)
+    history = tables['history']
+    return {'history': sorted(row[:7] for row in history),
+            'current': sorted(tables['current']),
+            'log_positions': [[row[0], int(row[7])] for row in history]}
 
 
 def observe(stage):
@@ -152,6 +150,9 @@ def observe(stage):
         last = parse(sql('observe-' + case + '.sql', 'observe-' + stage,
                          min(45,remaining-10), outer_limit=remaining))
         save('observe-' + stage + '.json', {'stage': stage,'actual': last,'expected': wanted})
+        for table in wanted:
+            if len(last[table]) > len(wanted[table]):
+                raise RuntimeError(f'{stage}: extra {table} rows; actual={last[table]}')
         if all(last[k] == v for k,v in wanted.items()):
             if stage == 'reverse-created':
                 positions = last['log_positions']

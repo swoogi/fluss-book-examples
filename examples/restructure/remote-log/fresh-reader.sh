@@ -6,6 +6,10 @@ enforce_script_deadline 100 "$example_dir/fresh-reader.sh" "$@"
 evidence=${1:?Usage: fresh-reader.sh /absolute/probe-evidence-directory}
 [[ "$evidence" == /* ]] || exit 2
 mkdir -p "$evidence"
+if [[ -n "$(ls -A "$evidence")" ]]; then
+  echo 'ERROR: use a new, empty evidence directory for each run' >&2
+  exit 2
+fi
 compose=(docker compose -f "$example_dir/docker-compose.yml")
 old_id=$("${compose[@]}" ps -q taskmanager)
 "${compose[@]}" up -d --no-build --no-deps --force-recreate taskmanager

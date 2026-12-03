@@ -6,11 +6,15 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import time
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT.parents[1] / 'common'))
+from flink_tableau import result_tables
+
 COMPOSE = ['docker', 'compose', '-f', str(ROOT / 'docker-compose.yml')]
 FIXTURE = ROOT.parent / 'order-contract/fixtures.json'
 CASES = ('none', 'cache')
@@ -190,23 +194,8 @@ HEADERS = {
 
 
 def parse(output):
-    actual = {'customers': [], 'events': [], 'enriched': []}
-    active = None
-    for line in output.splitlines():
-        if not line.startswith('|'):
-            continue
-        cells = [x.strip() for x in line.strip('|').split('|')]
-        if cells == HEADERS['customers']:
-            active = 'customers'
-        elif cells == HEADERS['events']:
-            active = 'events'
-        elif cells == HEADERS['enriched']:
-            active = 'enriched'
-        elif active and cells and set(''.join(cells)) <= set('-+'):
-            continue
-        elif active and len(cells) == len(HEADERS[active]) and cells[0] not in ('',):
-            actual[active].append(cells)
-    return {key: sorted(value) for key, value in actual.items()}
+    tables = result_tables(output, HEADERS)
+    return {name: sorted(rows) for name, rows in tables.items()}
 
 
 def observe(case, stage):
@@ -261,6 +250,13 @@ def metric_snapshot(case):
     return result
 
 
+def cache_hit_increased(before, after):
+    for field in ('job_id', 'vertex_id', 'subtask', 'metric_ids'):
+        if after[field] != before[field]:
+            raise RuntimeError(f'Cache metric source changed during comparison: {field}')
+    return after['hitCount'] > before['hitCount']
+
+
 def prepare_case(case):
     sql(f'01-create-{case}.sql', f'{case}-create', cap=30)
     sql(f'02-seed-{case}.sql', f'{case}-seed', cap=30)
@@ -286,7 +282,7 @@ def compare_case(case):
         observe(case, 'final')
         after_e3 = (wait(
             'cache hit metrics', lambda: metric_snapshot(case),
-            lambda x: x['hitCount'] > before_update['hitCount'], 30)
+            lambda x: cache_hit_increased(before_update, x), 30)
             if case == 'cache' else None)
         if case == 'cache':
             save('cache-metric-comparison.json', {

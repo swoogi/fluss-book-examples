@@ -55,6 +55,13 @@ format_sql_client_output() {
     /^Shutting down the session\.\.\.$/ { next }
     /^done\.$/ { next }
 
+    # Empty batch results have no table header. The terminal may append the
+    # result to the prompt or to the echoed last line of a multiline SELECT.
+    /^(Flink SQL> |> |Empty set)/ && match($0, /Empty set( \([^)]+\))?$/) {
+      print substr($0, RSTART)
+      next
+    }
+
     /^Flink SQL> / {
       value = substr($0, length("Flink SQL> ") + 1)
       if (value ~ /^\+[-+]+\+$/ || value ~ /^\|/) {

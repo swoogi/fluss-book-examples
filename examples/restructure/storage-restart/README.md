@@ -19,7 +19,8 @@ replication factor 1 조건에서 다른 replica의 가용성을 시험하지 �
   실행해 같은 image tag를 준비한다. `start.sh`는 호스트에 없는 공개 이미지
   `apache/fluss:1.0.0`과 `zookeeper:3.9.2`를 내려받는다. 처음 기동하려면 네트워크 연결이 필요하다.
 
-저장소 루트에서 실행한다.
+저장소 루트에서 실행한다. `start.sh`는 Flink REST의 `/overview`에 TaskManager가
+한 대 이상 등록될 때까지 최대 90초 기다린다. 기한을 넘기면 서버 로그를 확인한다.
 
 ```bash
 cd examples/restructure/storage-restart
@@ -27,10 +28,10 @@ mkdir -p results
 run_dir=$(mktemp -d "$PWD/results/run.XXXXXXXX")
 printf '%s\n' "$run_dir"
 (cd ../first-storage && docker compose build jobmanager)
-./start.sh
-./run-sql.sh 01-setup.sql
-./run-sql.sh 02-write-initial.sql
-./observe-before.sh
+./start.sh &&
+  ./run-sql.sh 01-setup.sql &&
+  ./run-sql.sh 02-write-initial.sql &&
+  ./observe-before.sh
 ```
 
 `01-setup.sql`은 D2의 7-field schema에서 Lakehouse 옵션을 제거해 테이블을 만든다.

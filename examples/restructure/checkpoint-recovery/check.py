@@ -6,11 +6,15 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import time
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT.parents[1] / 'common'))
+from flink_tableau import result_tables
+
 COMPOSE = ['docker', 'compose', '-f', str(ROOT / 'docker-compose.yml')]
 FIXTURE = ROOT.parent / 'order-contract/fixtures.json'
 PIPELINE = 'book-order-recovery'
@@ -176,26 +180,12 @@ HEADERS = {
 
 
 def parse(output):
-    actual = {'history': [], 'current': [], 'progress': [], 'log_positions': []}
-    active = None
-    for line in output.splitlines():
-        if not line.startswith('|'):
-            continue
-        cells = [x.strip() for x in line.strip('|').split('|')]
-        if cells in HEADERS.values():
-            active = next(k for k, v in HEADERS.items() if v == cells)
-        elif active == 'history' and cells[0].startswith('e'):
-            if len(cells) != 8:
-                raise RuntimeError('History columns truncated or missing')
-            actual['history'].append(cells[:7])
-            actual['log_positions'].append([cells[0], cells[1], int(cells[7])])
-        elif active in ('current', 'progress') and cells[0].startswith('ord-'):
-            if len(cells) != len(HEADERS[active]):
-                raise RuntimeError('Result columns truncated or missing')
-            actual[active].append(cells)
-    for key in ('history', 'current', 'progress'):
-        actual[key].sort()
-    return actual
+    tables = result_tables(output, HEADERS)
+    history = tables['history']
+    return {'history': sorted(row[:7] for row in history),
+            'current': sorted(tables['current']),
+            'progress': sorted(tables['progress']),
+            'log_positions': [[row[0], row[1], int(row[7])] for row in history]}
 
 
 def matches(actual, wanted):
@@ -236,6 +226,9 @@ def observe(stage):
                          min(50, remaining - 3)))
         save('observe-' + stage + '.json', {
             'stage': stage, 'actual': last, 'expected': wanted})
+        for table in wanted:
+            if len(last[table]) > len(wanted[table]):
+                raise RuntimeError(f'{stage}: extra {table} rows; actual={last[table]}')
         if matches(last, wanted):
             print('PASS ' + stage + ': full rows and measured offset relations match',
                   flush=True)
