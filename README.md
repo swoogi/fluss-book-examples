@@ -2,7 +2,7 @@
 
 **Flink SQL로 만드는 주문 파이프라인** · 송정욱 지음
 
-[English lab guide](README.en.md)
+[Leanpub에서 영문판 보기](https://leanpub.com/flussguide) · [English lab guide](README.en.md)
 
 두 주문의 상태를 바꿔 가며 Fluss에 쌓이는 이력과 주문별 현재 행을 비교한다.
 같은 주문으로 고객 정보 조회, 체크포인트 복구, Paimon 통합 조회와 지연 관측까지 실습한다.

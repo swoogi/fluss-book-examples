@@ -1,6 +1,8 @@
 # Labs for Apache Fluss: A Practical Guide
 
-*Building an Order Pipeline with Flink SQL* by Jungwook Song. [한국어 안내](README.md)
+*Building an Order Pipeline with Flink SQL* by Jungwook Song.
+
+[View the book on Leanpub](https://leanpub.com/flussguide) · [한국어 안내](README.md)
 
 ## Prepare your terminal
 
